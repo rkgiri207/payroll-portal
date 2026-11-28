@@ -28,6 +28,7 @@ import EmployeeProfilePage from '@/pages/attendance/employee-profile';
 import HolidayCalendarPage from '@/pages/attendance/holidays';
 import LeavePoliciesPage from '@/pages/attendance/leave-policies';
 import LeaveRequestsPage from '@/pages/attendance/leave-requests';
+import LeaveReportsPage from '@/pages/attendance/leave-reports';
 
 import {
   Route,
@@ -75,6 +76,7 @@ function Router() {
             <Route path="/leave/calendar" component={HolidayCalendarPage} />
             <Route path="/leave/policies" component={LeavePoliciesPage} />
             <Route path="/leave/requests" component={LeaveRequestsPage} />
+            <Route path="/leave/reports" component={LeaveReportsPage} />
             <Route component={NotFound} />
           </Switch>
         </LayoutShell>

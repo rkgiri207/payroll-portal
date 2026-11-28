@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Router } from 'wouter';
 import type { Dashboard, EmployeeProfile, ExceptionRow, FeedEvent, LeaveDashboard, UnmarkedEmployee } from './api';
 import { DashboardView } from './dashboard';
+import { LeaveCalendarCard, UpcomingLeavesList } from './dashboard-widgets';
 import {
   alertKindLabel, describeAlert, describeEvent, describeGps, describeReview, exceptionLabel, formatDay, formatTime,
   newEventIds, timeAgo,
@@ -72,6 +73,19 @@ const event = (over: Partial<FeedEvent>): FeedEvent => ({
   employeeName: 'Asha Rao', campusName: 'Main Campus', directorAlert: 'DELIVERED', ...over,
 });
 
+const cl = (date: string, employeeId: number, employeeName: string, leaveType: string, startDate: string, endDate: string, halfDay = false) =>
+  ({ date, employeeId, employeeCode: `T0${employeeId}`, employeeName, leaveType, halfDay, startDate, endDate });
+// Today is Mon 02 Mar 2026. Two people are away today; later this month and in April more leave is planned.
+const calendarItems = [
+  cl('2026-03-02', 11, 'Bala Kumar', 'Casual Leave', '2026-03-02', '2026-03-03'), cl('2026-03-03', 11, 'Bala Kumar', 'Casual Leave', '2026-03-02', '2026-03-03'),
+  cl('2026-03-02', 12, 'Chitra Devi', 'Sick Leave', '2026-03-02', '2026-03-02', true),
+  cl('2026-03-05', 14, 'Esha Rao', 'Earned Leave', '2026-03-05', '2026-03-06'), cl('2026-03-06', 14, 'Esha Rao', 'Earned Leave', '2026-03-05', '2026-03-06'),
+  cl('2026-03-05', 15, 'Farid Khan', 'Casual Leave', '2026-03-05', '2026-03-05'),
+  cl('2026-03-09', 16, 'Gita Nair', 'Sick Leave', '2026-03-09', '2026-03-10'), cl('2026-03-10', 16, 'Gita Nair', 'Sick Leave', '2026-03-09', '2026-03-10'),
+  cl('2026-03-09', 17, 'Hari Om', 'Casual Leave', '2026-03-09', '2026-03-09'), cl('2026-03-09', 18, 'Indu Rani', 'Casual Leave', '2026-03-09', '2026-03-09'),
+  cl('2026-04-08', 14, 'Esha Rao', 'Casual Leave', '2026-04-08', '2026-04-08'),
+];
+
 const leaveData = (over: Partial<LeaveDashboard> = {}): LeaveDashboard => ({
   onLeave: [
     { employeeId: 11, employeeCode: 'T011', employeeName: 'Bala Kumar', campusName: 'Main Campus', leaveType: 'Casual Leave', halfDay: false, dayMode: 'FULL', startDate: '2026-03-02', endDate: '2026-03-03', totalDays: 2 },
@@ -79,7 +93,7 @@ const leaveData = (over: Partial<LeaveDashboard> = {}): LeaveDashboard => ({
   ],
   permissionsToday: [{ employeeId: 13, employeeCode: 'T013', employeeName: 'Dev Anand', campusName: 'North Campus', startTime: '10:00', endTime: '12:00', reason: 'Doctor appointment' }],
   pendingLeave: 2, pendingPermission: 1,
-  upcoming: [0, 0, 2, 0, 1, 0, 3].map((employees, i) => ({ date: `2026-03-0${i + 3}`, employees })),
+  calendar: { from: '2026-03-01', to: '2026-04-30', items: calendarItems },
   notice: null, ...over,
 });
 
@@ -289,21 +303,81 @@ test('a holiday, vacation, special working day or empty day gets a banner that e
   assert.match(sunday, /No shifts today/, 'no calendar entry but nobody expected: say why');
 });
 
-test('people on leave are shown on the card, in the next-7-days strip and in their own tab', () => {
+test('people on leave today are on their own card, with their own tab', () => {
   const html = view(data());
   const preview = html.match(/data-testid="onleave-preview"[\s\S]*?<\/ul>/)?.[0] ?? '';
   assert.match(preview, /Bala Kumar[\s\S]*?Casual Leave/);
   assert.match(preview, /Chitra Devi[\s\S]*?Sick Leave \(half-day\)/);
-  const strip = html.match(/data-testid="upcoming-leave"[\s\S]*?<\/ol>/)?.[0] ?? '';
-  assert.equal((strip.match(/<li /g) ?? []).length, 7, 'seven days');
-  assert.match(strip, /aria-label="Thu 05 Mar: 2 on leave"/);
-  assert.match(strip, /aria-label="Mon 09 Mar: 3 on leave"/);
+  assert.match(html, /On leave today/);
   assert.match(html, /On leave \(2\)/, 'the tab shows how many are listed');
   const many = Array.from({ length: 8 }, (_, i) => ({ employeeId: 20 + i, employeeCode: `X${i}`, employeeName: `Person ${i}`, campusName: 'Main Campus', leaveType: 'Casual Leave', halfDay: false, dayMode: 'FULL' as const, startDate: '2026-03-02', endDate: '2026-03-02', totalDays: 1 }));
   const manyHtml = view(data({ leave: leaveData({ onLeave: many }) }));
-  assert.match(manyHtml, /and 3 more/);
-  assert.equal((manyHtml.match(/data-testid="onleave-preview"[\s\S]*?<\/ul>/)?.[0].match(/<li/g) ?? []).length, 6, 'five names and the "more" line');
-  assert.match(view(data({ leave: leaveData({ onLeave: [] }) })), /data-testid="onleave-preview"|Nobody\./);
+  assert.match(manyHtml, /and 2 more/);
+  assert.equal((manyHtml.match(/data-testid="onleave-preview"[\s\S]*?<\/ul>/)?.[0].match(/<li/g) ?? []).length, 7, 'six names and the "more" line');
+  assert.match(view(data({ leave: leaveData({ onLeave: [] }) })), /<p class="text-sm text-muted-foreground">Nobody\.<\/p>/);
+});
+
+test('the leave calendar shows one month, marks the days with leave and highlights today', () => {
+  const html = view(data());
+  assert.match(html, /data-testid="calendar-month"[^>]*>March 2026</);
+  const days = html.match(/data-testid="calendar-day"[^>]*>/g) ?? [];
+  assert.equal(days.length, 31, 'every day of March');
+  const marked = days.filter(d => /data-marked="true"/.test(d));
+  assert.equal(marked.length, 6, 'the 2nd, 3rd, 5th, 6th, 9th and 10th');
+  assert.match(html, /aria-label="Mon 02 Mar: 2 on leave"/, 'today: Bala and Chitra');
+  assert.match(html, /aria-label="Thu 05 Mar: 2 on leave"/);
+  assert.match(html, /aria-label="Mon 09 Mar: 3 on leave"/);
+  assert.match(html, /aria-label="Tue 03 Mar: 1 on leave"/);
+  assert.match(html, /aria-label="Fri 13 Mar"/, 'a day with nobody away is not a button');
+  assert.match(html, /ring-2 ring-primary/, 'today is ringed');
+  assert.match(html, /Click a marked date to see who is away/);
+  assert.match(html, /aria-label="Previous month"[^>]*disabled/, 'March is the first month of the window');
+  assert.ok(!/aria-label="Next month"[^>]*disabled/.test(html), 'April can be shown');
+});
+
+test('upcoming leaves list the people with their dates, soonest first, one row per leave', () => {
+  const html = view(data());
+  assert.match(html, /Upcoming leaves/);
+  const rows = (html.match(/data-testid="upcoming-list"[\s\S]*?<\/ul>/)?.[0].match(/data-testid="upcoming-row"/g) ?? []).length;
+  assert.equal(rows, 7, 'Bala (still away tomorrow), Esha (5-6 Mar), Farid, Gita (9-10 Mar), Hari, Indu, and Esha again in April');
+  const list = html.match(/data-testid="upcoming-list"[\s\S]*?<\/ul>/)?.[0] ?? '';
+  assert.match(list, /Esha Rao[\s\S]*?Earned Leave[\s\S]*?05 Mar to 06 Mar/);
+  assert.match(list, /Gita Nair[\s\S]*?Sick Leave[\s\S]*?09 Mar to 10 Mar/);
+  assert.match(list, /Farid Khan[\s\S]*?05 Mar</);
+  assert.ok(list.indexOf('Esha Rao') < list.indexOf('Gita Nair') && list.indexOf('Gita Nair') < list.lastIndexOf('Esha Rao'), 'soonest first');
+  assert.ok(!/Chitra Devi/.test(list), 'leave that is only today is not upcoming');
+  assert.ok(list.indexOf('Bala Kumar') < list.indexOf('Esha Rao'), 'a leave that continues tomorrow comes first');
+  assert.match(view(data({ leave: leaveData({ calendar: { from: '2026-03-01', to: '2026-04-30', items: [] } }) })), /No leave is planned/);
+});
+
+test('a long upcoming list shows the first eight and points to Leave Requests', () => {
+  const items = Array.from({ length: 11 }, (_, i) => cl(`2026-03-${String(10 + i).padStart(2, '0')}`, 30 + i, `Person ${i}`, 'Casual Leave', `2026-03-${String(10 + i).padStart(2, '0')}`, `2026-03-${String(10 + i).padStart(2, '0')}`));
+  const html = view(data({ leave: leaveData({ calendar: { from: '2026-03-01', to: '2026-04-30', items } }) }));
+  assert.equal((html.match(/data-testid="upcoming-row"/g) ?? []).length, 8);
+  assert.match(html, /and 3 more in Leave Requests/);
+});
+
+test('picking a date on the calendar lists who is away that day, with their full dates', () => {
+  const html = render(<UpcomingLeavesList calendar={{ from: '2026-03-01', to: '2026-04-30', items: calendarItems }} today="2026-03-02" selected="2026-03-09" onClear={() => {}} />);
+  assert.match(html, /Mon 09 Mar/);
+  assert.match(html, /Show all upcoming/);
+  assert.equal((html.match(/data-testid="upcoming-row"/g) ?? []).length, 3);
+  assert.match(html, /Gita Nair[\s\S]*?Sick Leave[\s\S]*?09 Mar to 10 Mar/);
+  assert.match(html, /Hari Om/);
+  assert.match(html, /Indu Rani/);
+  const none = render(<UpcomingLeavesList calendar={{ from: '2026-03-01', to: '2026-04-30', items: calendarItems }} today="2026-03-02" selected="2026-03-13" onClear={() => {}} />);
+  assert.match(none, /Nobody is on leave this day/);
+});
+
+test('the selected day is shown pressed on the calendar, and April can be browsed', () => {
+  const html = render(<LeaveCalendarCard calendar={{ from: '2026-03-01', to: '2026-04-30', items: calendarItems }} today="2026-03-02" month="2026-03" onMonth={() => {}} selected="2026-03-09" onSelect={() => {}} />);
+  assert.match(html, /aria-pressed="true"[^>]*aria-label="Mon 09 Mar: 3 on leave"|aria-label="Mon 09 Mar: 3 on leave"[^>]*aria-pressed="true"/);
+  assert.equal((html.match(/aria-pressed="true"/g) ?? []).length, 1);
+  const april = render(<LeaveCalendarCard calendar={{ from: '2026-03-01', to: '2026-04-30', items: calendarItems }} today="2026-03-02" month="2026-04" onMonth={() => {}} selected={null} onSelect={() => {}} />);
+  assert.match(april, /April 2026/);
+  assert.match(april, /aria-label="Wed 08 Apr: 1 on leave"/);
+  assert.match(april, /aria-label="Next month"[^>]*disabled/, 'April is the last month of the window');
+  assert.ok(!/aria-label="Previous month"[^>]*disabled/.test(april));
 });
 
 test('the On leave tab lists who is away, with half-days and permissions explained', () => {

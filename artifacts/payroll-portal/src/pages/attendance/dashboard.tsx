@@ -19,7 +19,7 @@ import {
 import {
   attendanceSegments, attentionTotal, campusRate, checkInRate, istMinutes, noticeFor, permissionActive, rateTone, type Attention, type Tone,
 } from './dashboard-stats';
-import { Kpi, MiniBar, StatusBar, toneText, UpcomingStrip } from './dashboard-widgets';
+import { Kpi, LeaveCalendarCard, MiniBar, OnLeaveTodayList, StatusBar, toneText, UpcomingLeavesList } from './dashboard-widgets';
 import { formatDay, formatTime, newEventIds } from './dashboard-helpers';
 import { AccessMessage } from './setup';
 import { keys, useMe } from './use-attendance';
@@ -47,6 +47,8 @@ export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab:
   const needs = attentionTotal(attention);
   const nowMinutes = istMinutes(data.serverTime);
   const awayNow = leave.permissionsToday.filter(p => permissionActive(p, nowMinutes)).length;
+  const [month, setMonth] = useState(data.workDate.slice(0, 7));
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
   return (
     <div className="space-y-6">
@@ -108,7 +110,7 @@ export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab:
 
       <div className="grid gap-6 lg:grid-cols-3">
         {data.campuses.length > 0 && (
-          <Card className="lg:col-span-2">
+          <Card className="lg:col-span-2" data-testid="campus-card">
             <CardHeader className="pb-2"><CardTitle className="text-lg">By campus</CardTitle></CardHeader>
             <CardContent>
               <div className="overflow-x-auto">
@@ -144,27 +146,22 @@ export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab:
           </Card>
         )}
 
-        <Card className={data.campuses.length === 0 ? 'lg:col-span-3' : undefined}>
-          <CardHeader className="pb-2"><CardTitle className="text-lg">Leave in the next 7 days</CardTitle></CardHeader>
-          <CardContent className="space-y-4">
-            <UpcomingStrip days={leave.upcoming} />
-            <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">On leave today</p>
-              {leave.onLeave.length === 0 ? <p className="text-sm text-muted-foreground">Nobody.</p> : (
-                <ul className="space-y-1.5 text-sm" data-testid="onleave-preview">
-                  {leave.onLeave.slice(0, 5).map(i => (
-                    <li key={`${i.employeeId}:${i.startDate}`} className="flex items-center justify-between gap-2">
-                      <Link href={`/attendance/employees/${i.employeeId}`} className="truncate font-medium hover:underline">{i.employeeName}</Link>
-                      <span className="shrink-0 text-xs text-muted-foreground">{i.leaveType}{i.halfDay ? ' (half-day)' : ''}</span>
-                    </li>
-                  ))}
-                  {leave.onLeave.length > 5 && (
-                    <li><button type="button" className="text-xs font-medium text-primary underline-offset-4 hover:underline" onClick={() => onTab('leave')}>and {leave.onLeave.length - 5} more</button></li>
-                  )}
-                </ul>
-              )}
-            </div>
+        <Card className={data.campuses.length === 0 ? 'lg:col-span-3' : undefined} data-testid="calendar-card">
+          <CardHeader className="pb-2"><CardTitle className="text-lg">Leave calendar</CardTitle></CardHeader>
+          <CardContent>
+            <LeaveCalendarCard calendar={leave.calendar} today={data.workDate} month={month} onMonth={setMonth} selected={selectedDate} onSelect={setSelectedDate} />
           </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-6 md:grid-cols-2">
+        <Card data-testid="onleave-card">
+          <CardHeader className="pb-2"><CardTitle className="text-lg">On leave today</CardTitle></CardHeader>
+          <CardContent><OnLeaveTodayList items={leave.onLeave} onMore={() => onTab('leave')} /></CardContent>
+        </Card>
+        <Card data-testid="upcoming-card">
+          <CardHeader className="pb-2"><CardTitle className="text-lg">{selectedDate ? 'Leave on this date' : 'Upcoming leaves'}</CardTitle></CardHeader>
+          <CardContent><UpcomingLeavesList calendar={leave.calendar} today={data.workDate} selected={selectedDate} onClear={() => setSelectedDate(null)} /></CardContent>
         </Card>
       </div>
 

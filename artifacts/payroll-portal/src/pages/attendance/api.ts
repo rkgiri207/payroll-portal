@@ -83,11 +83,16 @@ export interface OnLeaveItem {
   halfDay: boolean; dayMode: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF'; startDate: string; endDate: string; totalDays: number;
 }
 export interface PermissionToday { employeeId: number; employeeCode: string; employeeName: string; campusName: string; startTime: string; endTime: string; reason: string }
-export interface UpcomingDay { date: string; employees: number }
+/** One person on approved leave on one day, with the whole request's dates. */
+export interface CalendarLeave {
+  date: string; employeeId: number; employeeCode: string; employeeName: string; leaveType: string; halfDay: boolean;
+  startDate: string; endDate: string;
+}
+export interface LeaveCalendar { from: string; to: string; items: CalendarLeave[] }
 export interface DayNotice { kind: 'HOLIDAY' | 'WEEKLY_OFF' | 'VACATION' | 'SPECIAL_WORKING_DAY' | 'OPTIONAL'; name: string }
 export interface LeaveDashboard {
   onLeave: OnLeaveItem[]; permissionsToday: PermissionToday[]; pendingLeave: number; pendingPermission: number;
-  upcoming: UpcomingDay[]; notice: DayNotice | null;
+  calendar: LeaveCalendar; notice: DayNotice | null;
 }
 
 export interface FeedEvent {
@@ -192,4 +197,30 @@ export function shiftStatuses(shifts: Shift[], today: string): Record<number, 'C
     result[shift.id] = current.has(shift.id) ? 'CURRENT' : 'PAST';
   }
   return result;
+}
+
+/**
+ * Download a file the server builds (an Excel report). The browser keeps it as a normal download. An error
+ * reply (the server sends JSON for those) becomes a readable message.
+ */
+export async function adminDownload(path: string, fallbackName: string): Promise<string> {
+  const response = await fetch(admin(path), { method: 'GET', credentials: 'include' });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => null)) as { error?: unknown } | null;
+    throw new ApiError(typeof data?.error === 'string' ? data.error : 'The file could not be created. Please try again.', response.status);
+  }
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await response.blob());
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+  return name;
 }

@@ -70,22 +70,46 @@ export async function countPendingApprovals(q: Queryable): Promise<{ leave: numb
   return { leave: rows[0]?.leave ?? 0, permission: rows[0]?.permission ?? 0 };
 }
 
-export interface UpcomingDay { date: string; employees: number }
+/** One person on approved leave on one day. A half-day means they still work the other half. */
+export interface CalendarLeave {
+  date: string; employeeId: number; employeeCode: string; employeeName: string; leaveType: string; halfDay: boolean;
+  /** The whole request this day belongs to, so a multi-day leave can be shown as one range. */
+  startDate: string; endDate: string;
+}
 
-/** How many people have approved leave on each of the next `days` days after `date` (zero days are included). */
-export async function upcomingLeave(q: Queryable, date: string, days = 7): Promise<UpcomingDay[]> {
-  const { rows } = await q.query<{ leave_date: string; n: number }>(
-    `select to_char(d.leave_date, 'YYYY-MM-DD') as leave_date, count(distinct d.employee_id)::int as n
-       from leave_request_days d join leave_requests r on r.id = d.request_id and r.status = 'APPROVED'
+/**
+ * The calendar window the dashboard shows: the first day of this month to the last day of next month,
+ * so the viewer can look back at the month so far and ahead to the next one.
+ */
+export function calendarWindow(today: string): { from: string; to: string } {
+  const year = Number(today.slice(0, 4));
+  const month = Number(today.slice(5, 7));
+  const afterNext = month + 2 > 12 ? { y: year + 1, m: month + 2 - 12 } : { y: year, m: month + 2 };
+  const firstOfAfterNext = `${afterNext.y}-${String(afterNext.m).padStart(2, '0')}-01`;
+  return { from: `${today.slice(0, 7)}-01`, to: addDays(firstOfAfterNext, -1) };
+}
+
+/** Everyone with approved leave on each day from `from` to `to`. Days with nobody on leave are simply absent. */
+export async function leaveCalendar(q: Queryable, from: string, to: string, limit = 3000): Promise<CalendarLeave[]> {
+  const { rows } = await q.query<{
+    leave_date: string; id: number; employee_code: string; employee_name: string; leave_type: string; fraction: number;
+    start_date: string; end_date: string;
+  }>(
+    `select to_char(d.leave_date, 'YYYY-MM-DD') as leave_date, e.id, e.employee_code, e.employee_name, t.name as leave_type, d.fraction::float8 as fraction,
+            to_char(r.start_date, 'YYYY-MM-DD') as start_date, to_char(r.end_date, 'YYYY-MM-DD') as end_date
+       from leave_request_days d
+       join leave_requests r on r.id = d.request_id and r.status = 'APPROVED'
+       join employees e on e.id = d.employee_id and e.status = 'ACTIVE'
+       join leave_types t on t.id = r.leave_type_id
       where d.leave_date between $1::date and $2::date
-      group by d.leave_date`,
-    [addDays(date, 1), addDays(date, days)],
+      order by d.leave_date, e.employee_name, e.id
+      limit $3`,
+    [from, to, limit],
   );
-  const counts = new Map(rows.map(r => [r.leave_date, r.n]));
-  return Array.from({ length: days }, (_, i) => {
-    const day = addDays(date, i + 1);
-    return { date: day, employees: counts.get(day) ?? 0 };
-  });
+  return rows.map(r => ({
+    date: r.leave_date, employeeId: r.id, employeeCode: r.employee_code, employeeName: r.employee_name, leaveType: r.leave_type, halfDay: r.fraction < 1,
+    startDate: r.start_date, endDate: r.end_date,
+  }));
 }
 
 export interface DayNotice { kind: 'HOLIDAY' | 'WEEKLY_OFF' | 'VACATION' | 'SPECIAL_WORKING_DAY' | 'OPTIONAL'; name: string }

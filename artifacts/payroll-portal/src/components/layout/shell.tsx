@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ClipboardCheck,
   ClipboardList,
+  FileSpreadsheet,
   FileText,
   Settings, 
   LogOut,
@@ -68,6 +69,7 @@ const ATTENDANCE_NAV: NavEntry[] = [
       { href: "/leave/requests", label: "Leave Requests", icon: ClipboardList },
       { href: "/leave/calendar", label: "Holiday Calendar", icon: CalendarDays },
       { href: "/leave/policies", label: "Leave Policies", icon: Scale },
+      { href: "/leave/reports", label: "Leave Reports", icon: FileSpreadsheet },
     ],
   },
 ]

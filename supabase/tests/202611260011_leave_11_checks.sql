@@ -8,8 +8,8 @@ do $$
 declare
   y1 int; y2 int; n int;
 begin
-  insert into academic_years (label, start_date, end_date) values ('ZZ-YE-1', '2026-06-12', '2027-04-23') returning id into y1;
-  insert into academic_years (label, start_date, end_date) values ('ZZ-YE-2', '2027-06-12', '2028-04-23') returning id into y2;
+  insert into academic_years (label, start_date, end_date) values ('ZZ-YE-1', '2090-06-12', '2091-04-23') returning id into y1;
+  insert into academic_years (label, start_date, end_date) values ('ZZ-YE-2', '2091-06-12', '2092-04-23') returning id into y2;
 
   -- 1. A closure can be recorded once per year.
   insert into leave_year_closures (academic_year_id, next_year_id, employees_count, entries_count, days_encashed, days_carried, days_lapsed)

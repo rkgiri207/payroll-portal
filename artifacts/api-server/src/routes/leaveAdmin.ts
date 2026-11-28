@@ -14,6 +14,7 @@ import leaveRequestsRouter from './leaveRequestsAdmin';
 import permissionsRouter from './permissionsAdmin';
 import accrualRouter from './accrualAdmin';
 import yearEndRouter from './yearEndAdmin';
+import reportsRouter from './leaveReportsAdmin';
 import { validateAcademicYear, validateHoliday, validateImportDates } from '../lib/leave/calendarValidation';
 
 /**
@@ -179,5 +180,6 @@ router.use(leaveRequestsRouter);
 router.use(permissionsRouter);
 router.use(accrualRouter);
 router.use(yearEndRouter);
+router.use(reportsRouter);
 
 export default router;

@@ -1,8 +1,11 @@
 import type { ComponentType } from 'react';
 import { Link } from 'wouter';
 import { cn } from '@/lib/utils';
-import type { UpcomingDay } from './api';
-import { dayMonth, percentOf, weekdayShort, type Segment, type SegmentKey, type Tone } from './dashboard-stats';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import type { LeaveCalendar, OnLeaveItem } from './api';
+import { dayLabel, distinctPeople, monthGrid, monthLabel, peopleByDate, rangeText, shiftMonth, upcomingLeaves, windowMonths } from './leave-calendar';
+import { percentOf, type Segment, type SegmentKey, type Tone } from './dashboard-stats';
 
 /** The building blocks of the dashboard: cards, the one-line status bar, and the small charts. */
 
@@ -91,22 +94,112 @@ export function MiniBar({ value, of, tone = 'good' }: { value: number; of: numbe
   );
 }
 
-/** The next seven days: how many people are away on each. */
-export function UpcomingStrip({ days }: { days: UpcomingDay[] }) {
-  const peak = Math.max(...days.map(d => d.employees), 0);
+/** A month on one card: each day with leave shows how many people are away, and can be clicked. */
+export function LeaveCalendarCard(props: {
+  calendar: LeaveCalendar; today: string; month: string; onMonth(month: string): void; selected: string | null; onSelect(date: string | null): void;
+}) {
+  const { calendar, today, month, onMonth, selected, onSelect } = props;
+  const months = windowMonths(calendar.from, calendar.to);
+  const byDate = peopleByDate(calendar.items);
+  const canBack = months.includes(shiftMonth(month, -1));
+  const canForward = months.includes(shiftMonth(month, 1));
   return (
-    <ol className="grid grid-cols-7 gap-1.5" data-testid="upcoming-leave">
-      {days.map(d => (
-        <li key={d.date} className="flex flex-col items-center rounded-lg border bg-card px-1 py-2 text-center" aria-label={`${weekdayShort(d.date)} ${dayMonth(d.date)}: ${d.employees} on leave`}>
-          <span className="text-[11px] font-semibold uppercase text-muted-foreground">{weekdayShort(d.date)}</span>
-          <span className="text-[11px] text-muted-foreground">{dayMonth(d.date)}</span>
-          <span
-            className={cn('mt-1.5 flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-sm font-bold tabular-nums',
-              d.employees === 0 ? 'text-muted-foreground' : d.employees === peak ? 'bg-sky-500 text-white' : 'bg-sky-500/15 text-sky-700 dark:text-sky-300')}
-          >{d.employees}</span>
+    <div data-testid="leave-calendar" className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <Button type="button" variant="outline" size="icon" className="h-8 w-8" aria-label="Previous month" disabled={!canBack} onClick={() => onMonth(shiftMonth(month, -1))}><ChevronLeft className="h-4 w-4" /></Button>
+        <p className="text-sm font-semibold" data-testid="calendar-month">{monthLabel(month)}</p>
+        <Button type="button" variant="outline" size="icon" className="h-8 w-8" aria-label="Next month" disabled={!canForward} onClick={() => onMonth(shiftMonth(month, 1))}><ChevronRight className="h-4 w-4" /></Button>
+      </div>
+      <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold uppercase text-muted-foreground" aria-hidden="true">
+        {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => <span key={d}>{d}</span>)}
+      </div>
+      <div className="grid grid-cols-7 gap-1" role="grid" aria-label={monthLabel(month)}>
+        {monthGrid(month).flat().map((date, i) => {
+          if (date === null) return <span key={`blank-${i}`} />;
+          const count = distinctPeople(byDate.get(date));
+          const isToday = date === today;
+          const face = cn('flex h-10 flex-col items-center justify-center rounded-md border text-sm tabular-nums',
+            isToday && 'ring-2 ring-primary', date < today && count === 0 && 'text-muted-foreground/60');
+          const number = <span className="leading-none">{Number(date.slice(8, 10))}</span>;
+          if (count === 0) return <div key={date} className={cn(face, 'border-transparent')} data-testid="calendar-day" aria-label={`${dayLabel(date)}${isToday ? ' (today)' : ''}`}>{number}</div>;
+          return (
+            <button
+              key={date} type="button" data-testid="calendar-day" data-marked="true" aria-pressed={selected === date} onClick={() => onSelect(selected === date ? null : date)}
+              aria-label={`${dayLabel(date)}: ${count} on leave`}
+              className={cn(face, 'transition-colors', selected === date ? 'border-sky-500 bg-sky-500 text-white' : 'border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20')}
+            >
+              {number}
+              <span className={cn('mt-0.5 text-[10px] font-bold leading-none', selected === date ? 'text-white' : 'text-sky-700 dark:text-sky-300')}>{count}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-xs text-muted-foreground">Click a marked date to see who is away.</p>
+    </div>
+  );
+}
+
+const leaveLabel = (i: { leaveType: string; halfDay: boolean }) => `${i.leaveType}${i.halfDay ? ' (half-day)' : ''}`;
+
+/** Who is on leave today. */
+export function OnLeaveTodayList({ items, onMore }: { items: OnLeaveItem[]; onMore(): void }) {
+  if (items.length === 0) return <p className="text-sm text-muted-foreground">Nobody.</p>;
+  return (
+    <ul className="space-y-2 text-sm" data-testid="onleave-preview">
+      {items.slice(0, 6).map(i => (
+        <li key={`${i.employeeId}:${i.startDate}`} className="flex items-center justify-between gap-2">
+          <Link href={`/attendance/employees/${i.employeeId}`} className="truncate font-medium hover:underline">{i.employeeName}</Link>
+          <span className="shrink-0 text-xs text-muted-foreground">{leaveLabel(i)}</span>
         </li>
       ))}
-    </ol>
+      {items.length > 6 && <li><button type="button" className="text-xs font-medium text-primary underline-offset-4 hover:underline" onClick={onMore}>and {items.length - 6} more</button></li>}
+    </ul>
+  );
+}
+
+const UPCOMING_SHOWN = 8;
+
+/**
+ * Upcoming leave with names and dates. With a date picked on the calendar it lists the people away
+ * that day; without one it lists the leaves still to come, soonest first.
+ */
+export function UpcomingLeavesList(props: { calendar: LeaveCalendar; today: string; selected: string | null; onClear(): void }) {
+  const { calendar, today, selected, onClear } = props;
+  if (selected) {
+    const people = peopleByDate(calendar.items).get(selected) ?? [];
+    return (
+      <div className="space-y-3" data-testid="upcoming-selected">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm font-semibold">{dayLabel(selected)}</p>
+          <button type="button" className="text-xs font-medium text-primary underline-offset-4 hover:underline" onClick={onClear}>Show all upcoming</button>
+        </div>
+        {people.length === 0 ? <p className="text-sm text-muted-foreground">Nobody is on leave this day.</p> : (
+          <ul className="space-y-2 text-sm">
+            {people.map(p => (
+              <li key={`${p.employeeId}:${p.startDate}:${p.leaveType}`} className="flex items-start justify-between gap-2" data-testid="upcoming-row">
+                <Link href={`/attendance/employees/${p.employeeId}`} className="truncate font-medium hover:underline">{p.employeeName}</Link>
+                <span className="shrink-0 text-right text-xs text-muted-foreground">{leaveLabel(p)}<br />{rangeText(p.startDate, p.endDate)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
+  const list = upcomingLeaves(calendar.items, today);
+  if (list.length === 0) return <p className="text-sm text-muted-foreground" data-testid="upcoming-empty">No leave is planned for the rest of this period.</p>;
+  return (
+    <ul className="space-y-2 text-sm" data-testid="upcoming-list">
+      {list.slice(0, UPCOMING_SHOWN).map(i => (
+        <li key={`${i.employeeId}:${i.startDate}:${i.leaveType}:${i.halfDay}`} className="flex items-start justify-between gap-2" data-testid="upcoming-row">
+          <Link href={`/attendance/employees/${i.employeeId}`} className="truncate font-medium hover:underline">{i.employeeName}</Link>
+          <span className="shrink-0 text-right text-xs text-muted-foreground">{leaveLabel(i)}<br />{rangeText(i.startDate, i.endDate)}</span>
+        </li>
+      ))}
+      {list.length > UPCOMING_SHOWN && (
+        <li><Link href="/leave/requests" className="text-xs font-medium text-primary underline-offset-4 hover:underline">and {list.length - UPCOMING_SHOWN} more in Leave Requests</Link></li>
+      )}
+    </ul>
   );
 }
 

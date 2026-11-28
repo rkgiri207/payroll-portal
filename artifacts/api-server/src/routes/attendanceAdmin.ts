@@ -23,7 +23,7 @@ import { addDays, istParts } from '../lib/attendance/time';
 import { maskPhone, toWhatsAppNumber } from '../lib/attendance/webhookSecurity';
 import { loadWhatsAppConfig } from '../lib/attendance/whatsappSender';
 import leaveAdminRouter from './leaveAdmin';
-import { countPendingApprovals, getDayNotice, listOnLeaveToday, listPermissionsToday, upcomingLeave } from '../lib/leave/leaveDashboard';
+import { countPendingApprovals, getDayNotice, listOnLeaveToday, leaveCalendar, calendarWindow, listPermissionsToday } from '../lib/leave/leaveDashboard';
 
 /**
  * Admin endpoints for the attendance setup screens and the live dashboard. Every request needs
@@ -276,11 +276,11 @@ router.get('/dashboard', handle(async (_req, res) => {
   }
 
   const reviewSince = addDays(ist.workDate, -14);
-  const [settings, summary, campuses, feed, alertProblems, pendingReview, onLeave, permissionsToday, pending, upcoming, notice] = await Promise.all([
+  const [settings, summary, campuses, feed, alertProblems, pendingReview, onLeave, permissionsToday, pending, calendarLeave, notice] = await Promise.all([
     loadSettings(db), getDaySummary(db, ist.workDate, ist.weekday), getCampusSummaries(db, ist.workDate, ist.weekday),
     getTodayFeed(db, ist.workDate), listAlertProblems(db), countPendingReview(db, reviewSince),
     listOnLeaveToday(db, ist.workDate), listPermissionsToday(db, ist.workDate), countPendingApprovals(db),
-    upcomingLeave(db, ist.workDate, 7), getDayNotice(db, ist.workDate),
+    leaveCalendar(db, calendarWindow(ist.workDate).from, calendarWindow(ist.workDate).to), getDayNotice(db, ist.workDate),
   ]);
 
   const warnings: string[] = [];
@@ -293,7 +293,7 @@ router.get('/dashboard', handle(async (_req, res) => {
     summary: { ...summary, pendingReview }, campuses, feed, alertProblems, warnings,
     alertMode: settings.alertMode,
     // Leave and permission, from decisions only: approved is "on leave"; pending is just a number waiting for the Director.
-    leave: { onLeave, permissionsToday, pendingLeave: pending.leave, pendingPermission: pending.permission, upcoming, notice },
+    leave: { onLeave, permissionsToday, pendingLeave: pending.leave, pendingPermission: pending.permission, calendar: { ...calendarWindow(ist.workDate), items: calendarLeave }, notice },
   });
 }));
 

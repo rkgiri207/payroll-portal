@@ -116,3 +116,12 @@ test('leave requests: a non-Director cannot approve or reject and is told why', 
 test('leave requests: an empty pending list says so', () => {
   assert.match(renderRequests('DIRECTOR', []), /No leave requests are waiting for a decision\./);
 });
+
+test('policy tab: a switched-off leave type cannot be edited and says why', () => {
+  const rows: PolicyRow[] = [{ type: casual, policy }, { type: { ...unpaid, isActive: false }, policy: null }];
+  const html = render(<PolicyTab year={year} otherYears={[]} />, c => c.setQueryData(policyKeys.policies(1), rows));
+  assert.equal((html.match(/data-testid="policy-locked"/g) ?? []).length, 1);
+  assert.match(html, /Switch it on in Leave types to edit its policy/);
+  assert.equal((html.match(/>Set up</g) ?? []).length, 0, 'no Set up button for the switched-off type');
+  assert.equal((html.match(/>Edit</g) ?? []).length, 1, 'the active type can still be edited');
+});

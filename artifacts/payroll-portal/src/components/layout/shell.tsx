@@ -41,12 +41,40 @@ import {
 import { clearSessionDeadline } from "@/lib/session-expiration"
 import { useMe as useAttendanceAccess } from "@/pages/attendance/use-attendance"
 
-const NAV_ITEMS = [
+type NavLinkItem = { href: string; label: string; icon: typeof FileText }
+type NavGroup = { label: string; icon: typeof FileText; items: NavLinkItem[] }
+type NavEntry = NavLinkItem | NavGroup
+const isGroup = (e: NavEntry): e is NavGroup => "items" in e
+
+const NAV_ITEMS: NavEntry[] = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/payroll", label: "Upload Payroll", icon: Banknote },
   { href: "/payroll/history", label: "Payroll History", icon: History },
   { href: "/payslips", label: "Payslips", icon: FileText },
 ]
+
+// Attendance and leave pages are grouped under two menus so the bar always fits on one line.
+const ATTENDANCE_NAV: NavEntry[] = [
+  {
+    label: "Attendance", icon: ClipboardCheck,
+    items: [
+      { href: "/attendance", label: "Today", icon: ClipboardCheck },
+      { href: "/attendance/setup", label: "Setup", icon: Settings },
+    ],
+  },
+  {
+    label: "Leave", icon: CalendarDays,
+    items: [
+      { href: "/leave/requests", label: "Leave Requests", icon: ClipboardList },
+      { href: "/leave/calendar", label: "Holiday Calendar", icon: CalendarDays },
+      { href: "/leave/policies", label: "Leave Policies", icon: Scale },
+    ],
+  },
+]
+
+const isActivePath = (location: string, href: string) =>
+  location === href || (href === "/payroll" && location.startsWith("/payroll/runs/")) ||
+  (href === "/attendance" && location.startsWith("/attendance/employees/"))
 
 export function LayoutShell({ children }: { children: ReactNode }) {
   const [location, setLocation] = useLocation()
@@ -56,16 +84,7 @@ export function LayoutShell({ children }: { children: ReactNode }) {
   const { data: settings } = useGetCompanySettings()
   // The Attendance menu item appears only when the module is switched on and this user has access.
   const attendanceAccess = useAttendanceAccess()
-  const navItems = attendanceAccess.data
-    ? [
-        ...NAV_ITEMS,
-        { href: "/attendance", label: "Attendance", icon: ClipboardCheck },
-        { href: "/attendance/setup", label: "Attendance Setup", icon: Settings },
-        { href: "/leave/calendar", label: "Holiday Calendar", icon: CalendarDays },
-        { href: "/leave/requests", label: "Leave Requests", icon: ClipboardList },
-        { href: "/leave/policies", label: "Leave Policies", icon: Scale },
-      ]
-    : NAV_ITEMS
+  const navItems: NavEntry[] = attendanceAccess.data ? [...NAV_ITEMS, ...ATTENDANCE_NAV] : NAV_ITEMS
   
   const logout = useLogout({
     mutation: {
@@ -111,11 +130,24 @@ export function LayoutShell({ children }: { children: ReactNode }) {
             <DropdownMenuContent align="start" className="w-56">
               <DropdownMenuLabel>Navigation</DropdownMenuLabel>
               <DropdownMenuSeparator />
-              {navItems.map((item) => (
-                <DropdownMenuItem key={item.href} asChild>
-                  <Link href={item.href} className="cursor-pointer">
-                    <item.icon className="h-4 w-4" />
-                    {item.label}
+              {navItems.map((entry) => isGroup(entry) ? (
+                <div key={entry.label}>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-xs uppercase tracking-wide text-muted-foreground">{entry.label}</DropdownMenuLabel>
+                  {entry.items.map((item) => (
+                    <DropdownMenuItem key={item.href} asChild>
+                      <Link href={item.href} className="cursor-pointer">
+                        <item.icon className="h-4 w-4" />
+                        {item.label}
+                      </Link>
+                    </DropdownMenuItem>
+                  ))}
+                </div>
+              ) : (
+                <DropdownMenuItem key={entry.href} asChild>
+                  <Link href={entry.href} className="cursor-pointer">
+                    <entry.icon className="h-4 w-4" />
+                    {entry.label}
                   </Link>
                 </DropdownMenuItem>
               ))}
@@ -132,22 +164,44 @@ export function LayoutShell({ children }: { children: ReactNode }) {
           </Link>
 
           <nav className="hidden min-w-0 flex-1 items-center justify-center gap-1 lg:flex">
-          {navItems.map((item) => {
-            const isActive = location === item.href || (item.href === '/payroll' && location.startsWith('/payroll/runs/'));
+          {navItems.map((entry) => {
+            const linkClass = (active: boolean) => cn(
+              "flex items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition-all duration-200",
+              active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+            )
+            if (isGroup(entry)) {
+              const active = entry.items.some(i => isActivePath(location, i.href))
+              return (
+                <DropdownMenu key={entry.label}>
+                  <DropdownMenuTrigger asChild>
+                    <button type="button" className={linkClass(active)} data-testid={`nav-group-${entry.label.toLowerCase()}`}>
+                      <entry.icon className="h-4 w-4" />
+                      {entry.label}
+                      <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-52">
+                    {entry.items.map((item) => (
+                      <DropdownMenuItem key={item.href} asChild>
+                        <Link href={item.href} className={cn("cursor-pointer", isActivePath(location, item.href) && "font-semibold")} data-testid={`nav-item-${item.label.toLowerCase().replace(/s+/g, '-')}`}>
+                          <item.icon className="h-4 w-4" />
+                          {item.label}
+                        </Link>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )
+            }
             return (
-              <Link 
-                key={item.href} 
-                href={item.href}
-                data-testid={`nav-item-${item.label.toLowerCase().replace(/\s+/g, '-')}`}
-                className={cn(
-                  "flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-all duration-200",
-                  isActive 
-                    ? "bg-primary text-primary-foreground" 
-                    : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-                )}
+              <Link
+                key={entry.href}
+                href={entry.href}
+                data-testid={`nav-item-${entry.label.toLowerCase().replace(/s+/g, '-')}`}
+                className={linkClass(isActivePath(location, entry.href))}
               >
-                <item.icon className="h-4 w-4" />
-                {item.label}
+                <entry.icon className="h-4 w-4" />
+                {entry.label}
               </Link>
             )
           })}
@@ -160,9 +214,9 @@ export function LayoutShell({ children }: { children: ReactNode }) {
                   <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-secondary text-xs font-bold text-secondary-foreground">
                     {userInitials}
                   </span>
-                  <span className="hidden min-w-0 flex-col items-start leading-tight md:flex">
+                  <span className="hidden min-w-0 flex-col items-start leading-tight xl:flex">
                     <span className="max-w-28 truncate text-sm font-medium">{appName}</span>
-                    <span className="hidden max-w-36 truncate text-xs text-muted-foreground xl:block">{user.email}</span>
+                    <span className="max-w-36 truncate text-xs text-muted-foreground">{user.email}</span>
                   </span>
                   <ChevronDown className="hidden h-4 w-4 text-muted-foreground sm:block" />
                 </Button>

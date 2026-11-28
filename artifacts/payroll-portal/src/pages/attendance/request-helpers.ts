@@ -47,3 +47,10 @@ export function waitingDays(submittedAt: string, now: Date = new Date()): number
   const ms = now.getTime() - new Date(iso).getTime();
   return Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 86_400_000) : 0;
 }
+
+/** "an employee, a leave type and the first day": what is still missing before the days can be checked. */
+export function missingForCheck(hasEmployee: boolean, hasType: boolean, hasStart: boolean): string {
+  const parts = [!hasEmployee && 'an employee', !hasType && 'a leave type', !hasStart && 'the first day'].filter((p): p is string => p !== false);
+  if (parts.length <= 1) return parts[0] ?? '';
+  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}

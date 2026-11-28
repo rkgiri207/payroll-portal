@@ -62,11 +62,15 @@ function PolicyCard({ row, year }: { row: PolicyRow; year: AcademicYear }) {
           </CardTitle>
           <CardDescription>{describePolicy(row.policy, tracks)}</CardDescription>
         </div>
-        <Button size="sm" variant={open ? 'ghost' : 'outline'} onClick={() => { setForm(saved); setError(null); setOpen(o => !o); }}>
-          {open ? 'Close' : row.policy ? 'Edit' : 'Set up'}
-        </Button>
+        {row.type.isActive ? (
+          <Button size="sm" variant={open ? 'ghost' : 'outline'} onClick={() => { setForm(saved); setError(null); setOpen(o => !o); }}>
+            {open ? 'Close' : row.policy ? 'Edit' : 'Set up'}
+          </Button>
+        ) : (
+          <p className="max-w-56 text-right text-xs text-muted-foreground" data-testid="policy-locked">Switched off. Switch it on in Leave types to edit its policy.</p>
+        )}
       </CardHeader>
-      {open && (
+      {open && row.type.isActive && (
         <CardContent className="space-y-5 border-t pt-4">
           {tracks && (
             <div className="grid gap-4 sm:grid-cols-2">

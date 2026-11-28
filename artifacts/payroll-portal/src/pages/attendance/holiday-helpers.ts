@@ -47,3 +47,41 @@ export function mismatchSummary(months: MonthRow[]): string[] {
 }
 
 export const totalWorkingDays = (months: MonthRow[]) => months.reduce((sum, m) => sum + m.workingDays, 0);
+
+// ── Filtering the list of dates ───────────────────────────────────────────────
+export interface HolidayFilters { month: string; kind: string; status: string; search: string }
+export const NO_FILTERS: HolidayFilters = { month: 'all', kind: 'all', status: 'all', search: '' };
+
+type Filterable = { name: string; kind: string; status: string; startDate: string; endDate: string };
+
+/** Does any day of the entry fall in this month ("2026-07")? A long vacation matches every month it touches. */
+export const touchesMonth = (h: Pick<Filterable, 'startDate' | 'endDate'>, month: string): boolean =>
+  h.startDate.slice(0, 7) <= month && month <= h.endDate.slice(0, 7);
+
+export function filterHolidays<T extends Filterable>(items: T[], f: HolidayFilters): T[] {
+  const term = f.search.trim().toLowerCase();
+  return items.filter(h =>
+    (f.month === 'all' || touchesMonth(h, f.month)) &&
+    (f.kind === 'all' || h.kind === f.kind) &&
+    (f.status === 'all' || h.status === f.status) &&
+    (term === '' || h.name.toLowerCase().includes(term)));
+}
+
+export const filtersActive = (f: HolidayFilters): boolean =>
+  f.month !== 'all' || f.kind !== 'all' || f.status !== 'all' || f.search.trim() !== '';
+
+/** Every month of the academic year in order ("2026-06" to "2027-05"), for the month dropdown. */
+export function yearMonths(startDate: string, endDate: string): string[] {
+  const out: string[] = [];
+  let y = Number(startDate.slice(0, 4));
+  let m = Number(startDate.slice(5, 7));
+  const last = endDate.slice(0, 7);
+  for (let guard = 0; guard < 36; guard += 1) {
+    const key = `${y}-${String(m).padStart(2, '0')}`;
+    if (key > last) break;
+    out.push(key);
+    m += 1;
+    if (m > 12) { m = 1; y += 1; }
+  }
+  return out;
+}

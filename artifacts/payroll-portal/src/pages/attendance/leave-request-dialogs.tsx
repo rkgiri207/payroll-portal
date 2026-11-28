@@ -12,7 +12,7 @@ import { useToast } from '@/hooks/use-toast';
 import { adminGet, adminPost, type EmployeeRow } from './api';
 import { useLeaveTypes } from './leave-policy-api';
 import { requestKeys, useRequestDetail, type DayMode, type LeaveRequest, type Preview } from './leave-requests-api';
-import { cancelNeedsReason, DAY_MODE_LABELS, requestDates } from './request-helpers';
+import { cancelNeedsReason, DAY_MODE_LABELS, missingForCheck, requestDates } from './request-helpers';
 import { errorText, useRefresh } from './use-attendance';
 
 export type DecisionMode = 'approve' | 'reject' | 'cancel';
@@ -120,6 +120,7 @@ export function EntryDialog({ onClose }: { onClose(): void }) {
     endDate: form.endDate || form.startDate, dayMode: form.dayMode,
   });
   const ready = employee !== null && form.leaveTypeId !== '' && form.startDate !== '';
+  const missing = missingForCheck(employee !== null, form.leaveTypeId !== '', form.startDate !== '');
   const changed = (patch: Partial<typeof form>) => { setForm(f => ({ ...f, ...patch })); setPreview(null); setError(null); };
 
   const check = useMutation({
@@ -215,6 +216,7 @@ export function EntryDialog({ onClose }: { onClose(): void }) {
           )}
           {error && <Alert variant="destructive"><AlertDescription className="whitespace-pre-line">{error}</AlertDescription></Alert>}
         </div>
+        {!ready && <p className="text-sm text-muted-foreground" data-testid="check-hint">To check the days, choose {missing}.</p>}
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button variant="secondary" disabled={!ready || check.isPending} onClick={() => check.mutate()}>{check.isPending ? 'Checking…' : 'Check the days'}</Button>

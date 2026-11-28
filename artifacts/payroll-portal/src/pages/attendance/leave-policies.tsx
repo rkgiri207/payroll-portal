@@ -11,10 +11,11 @@ import { formatRange } from './holiday-helpers';
 import { LeaveTypesTab } from './leave-types-tab';
 import { useAcademicYears } from './leave-api';
 import { PolicyTab } from './policy-tab';
+import { YearEndTab } from './year-end-tab';
 import { AccessMessage } from './setup';
 import { useMe } from './use-attendance';
 
-type Tab = 'policy' | 'allocations' | 'accrual' | 'types';
+type Tab = 'policy' | 'allocations' | 'accrual' | 'yearend' | 'types';
 
 /** Pick the academic year that is running today, else the newest. */
 function defaultYearId(years: { id: number; startDate: string; endDate: string }[]): number | null {
@@ -73,6 +74,7 @@ export default function LeavePoliciesPage() {
                 <TabsTrigger value="policy">Policy for {year.label}</TabsTrigger>
                 <TabsTrigger value="allocations">Allocations</TabsTrigger>
                 <TabsTrigger value="accrual">Accrual and opening balances</TabsTrigger>
+                <TabsTrigger value="yearend">Year-end close</TabsTrigger>
                 <TabsTrigger value="types">Leave types</TabsTrigger>
               </TabsList>
               <TabsContent value="policy" className="mt-4">
@@ -80,6 +82,7 @@ export default function LeavePoliciesPage() {
               </TabsContent>
               <TabsContent value="allocations" className="mt-4"><AllocationsTab year={year} /></TabsContent>
               <TabsContent value="accrual" className="mt-4"><AccrualTab year={year} /></TabsContent>
+              <TabsContent value="yearend" className="mt-4"><YearEndTab year={year} /></TabsContent>
               <TabsContent value="types" className="mt-4"><LeaveTypesTab /></TabsContent>
             </Tabs>
           )}

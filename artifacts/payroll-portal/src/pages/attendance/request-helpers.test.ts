@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { LeaveRequest } from './leave-requests-api';
-import { canCancel, cancelNeedsReason, decisionLine, isAutoRejected, requestCost, requestDates, waitingDays } from './request-helpers';
+import { canCancel, cancelNeedsReason, decisionLine, isAutoRejected, missingForCheck, requestCost, requestDates, waitingDays } from './request-helpers';
 
 const req = (over: Partial<LeaveRequest> = {}): LeaveRequest => ({
   id: 'x', status: 'PENDING', employeeId: 1, employeeCode: 'T001', employeeName: 'Asha Rao', leaveTypeId: 1, leaveTypeName: 'Casual Leave',
@@ -43,4 +43,12 @@ test('waiting time counts whole days and never goes negative', () => {
   assert.equal(waitingDays('2026-10-01 09:00:00.123456+00', now), 3);
   assert.equal(waitingDays('2026-10-01 14:30:00+05:30', now), 3);
   assert.equal(waitingDays('garbage', now), 0);
+});
+
+test('the hint names exactly what is still missing before the days can be checked', () => {
+  assert.equal(missingForCheck(false, false, false), 'an employee, a leave type and the first day');
+  assert.equal(missingForCheck(true, false, false), 'a leave type and the first day');
+  assert.equal(missingForCheck(true, true, false), 'the first day');
+  assert.equal(missingForCheck(false, true, true), 'an employee');
+  assert.equal(missingForCheck(true, true, true), '');
 });

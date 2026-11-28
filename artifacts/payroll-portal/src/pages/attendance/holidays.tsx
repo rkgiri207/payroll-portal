@@ -15,7 +15,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useToast } from '@/hooks/use-toast';
 import { adminDelete, adminPost } from './api';
 import { HolidayDialog, ImportDialog, YearDialog } from './holiday-dialogs';
-import { formatRange, KIND_LABELS, mismatchSummary, monthName, totalWorkingDays, weekdayRange } from './holiday-helpers';
+import {
+  filterHolidays, filtersActive, formatRange, KIND_LABELS, mismatchSummary, monthName, NO_FILTERS, totalWorkingDays, weekdayRange, yearMonths,
+  type HolidayFilters,
+} from './holiday-helpers';
+import { Input } from '@/components/ui/input';
 import { leaveKeys, useAcademicYears, useCalendarTemplates, useYearDetail, type CalendarTemplate, type Holiday } from './leave-api';
 import { AccessMessage } from './setup';
 import { errorText, useCampuses, useMe, useRefresh } from './use-attendance';
@@ -40,6 +44,7 @@ export default function HolidayCalendarPage() {
   const [holidayDialog, setHolidayDialog] = useState<{ holiday: Holiday | null } | null>(null);
   const [removing, setRemoving] = useState<Holiday | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [filters, setFilters] = useState<HolidayFilters>(NO_FILTERS);
   const detail = useYearDetail(yearId);
 
   useEffect(() => {
@@ -194,11 +199,53 @@ export default function HolidayCalendarPage() {
                 <CardHeader className="flex-row items-start justify-between space-y-0 pb-2">
                   <div>
                     <CardTitle className="text-base">Dates in {year.label}</CardTitle>
-                    <CardDescription>{detail.data.holidays.length} entries.</CardDescription>
+                    <CardDescription data-testid="holiday-count">
+                      {filtersActive(filters)
+                        ? `Showing ${filterHolidays(detail.data.holidays, filters).length} of ${detail.data.holidays.length} entries.`
+                        : `${detail.data.holidays.length} entries.`}
+                    </CardDescription>
                   </div>
                   <Button size="sm" onClick={() => setHolidayDialog({ holiday: null })}><Plus className="mr-2 h-4 w-4" />Add holiday</Button>
                 </CardHeader>
                 <CardContent>
+                  <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[10rem_12rem_9rem_1fr_auto] lg:items-end" data-testid="holiday-filters">
+                    <div className="space-y-1">
+                      <span className="text-xs font-medium text-muted-foreground">Month</span>
+                      <Select value={filters.month} onValueChange={v => setFilters(f => ({ ...f, month: v }))}>
+                        <SelectTrigger aria-label="Filter by month" className="w-full"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All months</SelectItem>
+                          {yearMonths(year.startDate, year.endDate).map(m => <SelectItem key={m} value={m}>{monthName(m)}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-xs font-medium text-muted-foreground">Type</span>
+                      <Select value={filters.kind} onValueChange={v => setFilters(f => ({ ...f, kind: v }))}>
+                        <SelectTrigger aria-label="Filter by type" className="w-full"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All types</SelectItem>
+                          {Object.entries(KIND_LABELS).map(([k, label]) => <SelectItem key={k} value={k}>{label}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-xs font-medium text-muted-foreground">Status</span>
+                      <Select value={filters.status} onValueChange={v => setFilters(f => ({ ...f, status: v }))}>
+                        <SelectTrigger aria-label="Filter by status" className="w-full"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All</SelectItem>
+                          <SelectItem value="DRAFT">Draft</SelectItem>
+                          <SelectItem value="CONFIRMED">Confirmed</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-xs font-medium text-muted-foreground">Name</span>
+                      <Input aria-label="Search by name" placeholder="Search by name" value={filters.search} onChange={e => setFilters(f => ({ ...f, search: e.target.value }))} />
+                    </div>
+                    {filtersActive(filters) && <Button variant="ghost" onClick={() => setFilters(NO_FILTERS)}>Clear filters</Button>}
+                  </div>
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -211,7 +258,10 @@ export default function HolidayCalendarPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {detail.data.holidays.map(h => (
+                      {filterHolidays(detail.data.holidays, filters).length === 0 && (
+                        <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">No dates match these filters.</TableCell></TableRow>
+                      )}
+                      {filterHolidays(detail.data.holidays, filters).map(h => (
                         <TableRow key={h.id}>
                           <TableCell className="whitespace-nowrap">
                             {formatRange(h.startDate, h.endDate)}

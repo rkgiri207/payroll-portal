@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { minutesLabel, NO_LIMIT, permissionMinuteOptions } from './settings-options';
+import { minutesLabel, permissionMinuteOptions } from './settings-options';
 
-test('the dropdown is No limit, then 5 minutes to 8 hours in 5-minute steps', () => {
-  assert.deepEqual(permissionMinuteOptions[0], { value: NO_LIMIT, label: 'No limit' });
-  const steps = permissionMinuteOptions.slice(1);
-  assert.equal(steps.length, 96);
+test('the dropdown is 5 minutes to 2 hours in 5-minute steps, with no "no limit"', () => {
+  assert.ok(!permissionMinuteOptions.some(o => o.label === 'No limit'));
+  const steps = permissionMinuteOptions;
+  assert.equal(steps.length, 24);
   assert.deepEqual(steps[0], { value: '5', label: '5 minutes' });
   assert.deepEqual(steps[1], { value: '10', label: '10 minutes' });
-  assert.deepEqual(steps.at(-1), { value: '480', label: '8 hours' });
+  assert.deepEqual(steps.at(-1), { value: '120', label: '2 hours' });
   assert.ok(steps.every((o, i) => Number(o.value) === (i + 1) * 5), 'strictly 5-minute steps');
-  assert.equal(new Set(permissionMinuteOptions.map(o => o.value)).size, 97, 'no duplicates');
+  assert.equal(new Set(permissionMinuteOptions.map(o => o.value)).size, 24, 'no duplicates');
 });
 
 test('labels read naturally', () => {

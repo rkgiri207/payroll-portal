@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
 import { adminPatch, formatWhatsapp, type SettingRow } from './api';
-import { NO_LIMIT, permissionMinuteOptions } from './settings-options';
+import { PERMISSION_DEFAULT_MINUTES, permissionMinuteOptions } from './settings-options';
 import { errorText, keys, useMe, useRefresh, useSettings } from './use-attendance';
 
 type Kind = 'int' | 'text' | 'phone' | 'select' | 'switch';
@@ -19,6 +19,10 @@ export interface Meta {
   label: string; help: string; kind: Kind; unit?: string;
   /** For a dropdown: the choice that means "nothing set" (stored as empty). */
   nullValue?: string;
+  /** Shown when nothing is saved (the saved value stays empty until it is changed). */
+  emptyAs?: string;
+  /** A saved number above this is shown as this: the server never allows more. */
+  maxValue?: number;
   options?: { value: string; label: string }[];
 }
 
@@ -51,7 +55,7 @@ export const META: Record<string, Meta> = {
   template_digest: { label: 'Template name: summary', kind: 'text', help: 'Must match Meta exactly.' },
   leave_cap_per_campus_per_day: { label: 'Most people on leave per campus, per day', kind: 'int', unit: 'people', help: 'A leave request that would exceed this on any date is declined automatically and the employee is told. Applies to new requests at once; approved leave is not changed.' },
   form_token_ttl_minutes: { label: 'Leave form link lifetime', kind: 'int', unit: 'minutes', help: 'How long the WhatsApp link to the leave or permission form works.' },
-  permission_max_minutes: { label: 'Longest single permission', kind: 'select', options: permissionMinuteOptions, nullValue: NO_LIMIT, help: 'A permission longer than this cannot be requested. Choose in steps of 5 minutes, or No limit.' },
+  permission_max_minutes: { label: 'Longest single permission', kind: 'select', options: permissionMinuteOptions, emptyAs: String(PERMISSION_DEFAULT_MINUTES), maxValue: PERMISSION_DEFAULT_MINUTES, help: 'A permission longer than this cannot be requested, and 2 hours is the most it can be. Choose in steps of 5 minutes. For a longer absence, an employee applies for a half-day leave.' },
   permission_max_per_month: { label: 'Permissions allowed per month', kind: 'int', unit: 'per employee (empty = no limit)', help: 'Counted per month (1st to last day), per employee. Leave itself runs on the academic year.' },
   template_leave_request: { label: 'Template name: leave request to Director', kind: 'text', help: 'Must match Meta exactly.' },
   template_permission_request: { label: 'Template name: permission request to Director', kind: 'text', help: 'Must match Meta exactly.' },
@@ -69,7 +73,8 @@ const GROUPS: { title: string; description: string; keys: string[] }[] = [
 
 /** Show a stored value as the text a person would type. */
 export function toDraft(row: SettingRow, meta: Meta): string {
-  if (row.value === null || row.value === undefined) return meta.nullValue ?? '';
+  if (row.value === null || row.value === undefined) return meta.nullValue ?? meta.emptyAs ?? '';
+  if (meta.maxValue !== undefined && typeof row.value === 'number' && row.value > meta.maxValue) return String(meta.maxValue);
   if (meta.kind === 'phone') return formatWhatsapp(String(row.value)).replace(/^\+91 /, '');
   return String(row.value);
 }

@@ -9,8 +9,8 @@ export interface AttendanceSettings {
   tokenTtlMinutes: number;
   /** How long a leave or permission form link works. */
   formTokenTtlMinutes: number;
-  /** Longest single permission in minutes, or null for no limit. */
-  permissionMaxMinutes: number | null;
+  /** Longest single permission in minutes. Never more than 2 hours (120); a longer absence is a leave. */
+  permissionMaxMinutes: number;
   /** Most permissions per employee per calendar month, or null for no limit. */
   permissionMaxPerMonth: number | null;
   maxFailedAttempts: number;
@@ -34,7 +34,7 @@ export const SETTING_DEFAULTS: AttendanceSettings = {
   requiredGpsAccuracyM: 10,
   tokenTtlMinutes: 5,
   formTokenTtlMinutes: 30,
-  permissionMaxMinutes: null,
+  permissionMaxMinutes: 120,
   permissionMaxPerMonth: null,
   maxFailedAttempts: 3,
   missingOutAfterMinutes: 60,
@@ -120,9 +120,10 @@ export const SETTING_RULES: Record<string, Rule> = {
   leave_cap_per_campus_per_day: intBetween(1, 50),
   form_token_ttl_minutes: intBetween(5, 1440),
   permission_max_minutes: {
-    // 5-minute steps, up to 8 hours; the same choices the Settings dropdown offers.
-    validate: v => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 5 && v <= 480 && v % 5 === 0),
-    description: 'a number of minutes in steps of 5, from 5 to 480, or empty for no limit',
+    // 5-minute steps, up to 2 hours; the same choices the Settings dropdown offers. There is no "no limit":
+    // a value saved earlier that is empty or above 2 hours is read as 2 hours.
+    validate: v => typeof v === 'number' && Number.isInteger(v) && v >= 5 && v <= 120 && v % 5 === 0,
+    description: 'a number of minutes in steps of 5, from 5 to 120 (2 hours)',
   },
   permission_max_per_month: {
     validate: v => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 31),
@@ -161,7 +162,7 @@ export function parseSettings(rows: { key: string; value: unknown }[]): Attendan
     requiredGpsAccuracyM: pick('required_gps_accuracy_m', d.requiredGpsAccuracyM),
     tokenTtlMinutes: pick('token_ttl_minutes', d.tokenTtlMinutes),
     formTokenTtlMinutes: pick('form_token_ttl_minutes', d.formTokenTtlMinutes),
-    permissionMaxMinutes: pick<number | null>('permission_max_minutes', d.permissionMaxMinutes),
+    permissionMaxMinutes: pick<number>('permission_max_minutes', d.permissionMaxMinutes),
     permissionMaxPerMonth: pick<number | null>('permission_max_per_month', d.permissionMaxPerMonth),
     maxFailedAttempts: pick('max_failed_attempts', d.maxFailedAttempts),
     missingOutAfterMinutes: pick('missing_out_after_minutes', d.missingOutAfterMinutes),

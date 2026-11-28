@@ -103,13 +103,15 @@ test('times read naturally', () => {
   assert.equal(timeRangeText('10:00', '11:30'), '10:00 AM to 11:30 AM');
 });
 
-test('the longest permission is set in 5-minute steps (or none), and the server enforces it', async () => {
+test('the longest permission is set in 5-minute steps up to 2 hours, and the server enforces it', async () => {
   const { validateSettingValue, parseSettings } = await import('../attendance/settings');
-  for (const ok of [null, 5, 10, 55, 60, 90, 480]) assert.equal(validateSettingValue('permission_max_minutes', ok), null, String(ok));
-  for (const bad of [0, 4, 7, 12, 61, 485, 720, -5, 4.5, '15', undefined, NaN]) {
+  for (const ok of [5, 10, 55, 60, 90, 115, 120]) assert.equal(validateSettingValue('permission_max_minutes', ok), null, String(ok));
+  for (const bad of [null, 0, 4, 7, 12, 61, 125, 180, 480, 720, -5, 4.5, '15', undefined, NaN]) {
     assert.match(validateSettingValue('permission_max_minutes', bad) ?? '', /steps of 5/, String(bad));
   }
   assert.equal(parseSettings([{ key: 'permission_max_minutes', value: 90 }]).permissionMaxMinutes, 90);
-  assert.equal(parseSettings([{ key: 'permission_max_minutes', value: 7 }]).permissionMaxMinutes, null, 'a stored value outside the steps falls back to no limit');
-  assert.equal(parseSettings([]).permissionMaxMinutes, null);
+  assert.equal(parseSettings([{ key: 'permission_max_minutes', value: 7 }]).permissionMaxMinutes, 120, 'a stored value outside the steps falls back to 2 hours');
+  assert.equal(parseSettings([{ key: 'permission_max_minutes', value: 480 }]).permissionMaxMinutes, 120, 'an older, longer limit is read as 2 hours');
+  assert.equal(parseSettings([{ key: 'permission_max_minutes', value: null }]).permissionMaxMinutes, 120, 'an older "no limit" is read as 2 hours');
+  assert.equal(parseSettings([]).permissionMaxMinutes, 120, 'the default is 2 hours');
 });

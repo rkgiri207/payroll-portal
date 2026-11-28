@@ -20,27 +20,29 @@ function render(value: unknown, role: Me['role'] = 'DIRECTOR') {
 test('the longest permission is a dropdown, not a free-text box', () => {
   const html = render(90);
   assert.match(html, /Longest single permission/);
-  assert.match(html, /Choose in steps of 5 minutes, or No limit/);
+  assert.match(html, /Choose in steps of 5 minutes/);
+  assert.match(html, /2 hours is the most it can be/);
+  assert.ok(!/No limit/.test(html), 'there is no unlimited choice');
   assert.match(html, /<button[^>]*role="combobox"[^>]*id="setting-permission_max_minutes"/, 'a dropdown');
   assert.ok(!/<input[^>]*id="setting-permission_max_minutes"/.test(html), 'not a text input');
 });
 
-test('the dropdown offers No limit and 96 five-minute steps', () => {
+test('the dropdown offers 24 five-minute steps, from 5 minutes to 2 hours', () => {
   assert.equal(meta.kind, 'select');
-  assert.equal(meta.options?.length, 97);
-  assert.equal(meta.options?.[0].label, 'No limit');
-  assert.equal(meta.options?.[1].label, '5 minutes');
-  assert.equal(meta.options?.at(-1)?.label, '8 hours');
+  assert.equal(meta.options?.length, 24);
+  assert.equal(meta.options?.[0].label, '5 minutes');
+  assert.equal(meta.options?.at(-1)?.label, '2 hours');
 });
 
-test('what is saved is shown as a choice, and the choice is saved as a number (or empty for no limit)', () => {
+test('what is saved is shown as a choice, and the choice is saved as a number', () => {
   assert.equal(toDraft(row(90), meta), '90');
-  assert.equal(toDraft(row(null), meta), 'none', 'empty is shown as No limit');
+  assert.equal(toDraft(row(null), meta), '120', 'nothing saved is shown as 2 hours, which is what the server uses');
+  assert.equal(toDraft(row(480), meta), '120', 'an older, longer limit is shown as 2 hours: the server never allows more');
   assert.equal(fromDraft('90', meta), 90);
   assert.equal(fromDraft('5', meta), 5);
-  assert.equal(fromDraft('none', meta), null, 'No limit is saved as empty');
+  assert.equal(fromDraft('120', meta), 120);
   // The round trip never changes the value.
-  for (const v of [null, 5, 60, 95, 480]) assert.equal(fromDraft(toDraft(row(v), meta), meta), v);
+  for (const v of [5, 60, 95, 120]) assert.equal(fromDraft(toDraft(row(v), meta), meta), v);
 });
 
 test('a saved value outside the steps is still shown, so the screen never hides what is stored', () => {

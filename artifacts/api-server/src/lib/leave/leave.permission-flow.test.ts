@@ -112,8 +112,8 @@ test('bad input is refused plainly before any permission data is touched', async
 });
 
 test('the link message says how long it works and not to share it', () => {
-  const text = permissionFormText('https://portal.test/p/abc', 30);
-  assert.match(text, /^Open this link to ask for permission:\nhttps:\/\/portal\.test\/p\/abc/);
+  const text = permissionFormText('https://portal.test/pm/abc', 30);
+  assert.match(text, /^Open this link to ask for permission:\nhttps:\/\/portal\.test\/pm\/abc/);
   assert.match(text, /works for 30 minutes/);
   assert.match(text, /Do not share it with anyone\.$/);
 });

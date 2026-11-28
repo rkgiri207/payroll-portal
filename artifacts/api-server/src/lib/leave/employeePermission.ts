@@ -44,7 +44,7 @@ export async function handlePermissionCommand(
     if (!token) return; // the same WhatsApp message already produced a link
     await enqueueMessage(q, {
       recipientType: 'EMPLOYEE', recipientE164: message.from, employeeId: employee.employeeId, kind: 'LINK', deliveryMode: 'TEXT',
-      payload: { body: permissionFormText(`${baseUrl}/p/${token.token}`, settings.formTokenTtlMinutes) },
+      payload: { body: permissionFormText(`${baseUrl}/pm/${token.token}`, settings.formTokenTtlMinutes) },
       idempotencyKey: `permission-form:${token.id}`,
     });
   });

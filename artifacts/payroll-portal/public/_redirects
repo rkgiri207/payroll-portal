@@ -4,4 +4,5 @@
 # Employee leave-form links open the small, separate leave page.
 /l/*    /leave.html    200
 # Employee permission-form links open the small, separate permission page.
-/p/*    /permission.html    200
+# NOT /p/*: that path belongs to the public payslip links and must reach the API untouched.
+/pm/*    /permission.html    200

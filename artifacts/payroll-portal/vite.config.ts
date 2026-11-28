@@ -51,7 +51,7 @@ export default defineConfig({
         attendance: path.resolve(import.meta.dirname, 'attendance.html'),
         // The employee's leave form (/l/<token>); see leave.html.
         leave: path.resolve(import.meta.dirname, 'leave.html'),
-        // The employee's permission form (/p/<token>); see permission.html.
+        // The employee's permission form (/pm/<token>); see permission.html.
         permission: path.resolve(import.meta.dirname, 'permission.html'),
       },
     },

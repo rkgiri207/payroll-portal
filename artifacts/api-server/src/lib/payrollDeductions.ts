@@ -11,15 +11,13 @@ export type EmployeeDeductionAmounts = {
 };
 
 /**
- * The workbook includes employer PF and ESI in total deductions and subtracts
- * them from net pay, so they are included here.
+ * Employer PF and ESI are employer costs, not deductions from an employee's
+ * pay. Keep them out of all employee-deduction totals.
  */
 export function sumEmployeeDeductions(amounts: EmployeeDeductionAmounts): string {
   return [
     amounts.pfEmployee,
     amounts.esiEmployee,
-    amounts.pfEmployer,
-    amounts.esiEmployer,
     amounts.pt,
     amounts.lop,
     amounts.otherDeductions,
@@ -32,5 +30,5 @@ export function employeeDeductionMismatchWarning(
 ): string | null {
   if (reportedTotal === null || reportedTotal === calculatedTotal) return null;
 
-  return `Excel total deductions (${reportedTotal}) do not match mapped deductions (${calculatedTotal}).`;
+  return `Excel total deductions (${reportedTotal}) do not match mapped employee deductions (${calculatedTotal}). Employer PF/ESI are excluded from employee deductions.`;
 }

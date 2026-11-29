@@ -12,12 +12,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
-import { adminGet, adminPatch, type AlertProblem, type ExceptionRow, type FeedEvent, type OnLeaveItem, type PermissionToday, type UnmarkedEmployee } from './api';
+import { adminGet, adminPatch, todayIst, type AlertProblem, type ExceptionRow, type FeedEvent, type OnLeaveItem, type PermissionToday, type UnmarkedEmployee } from './api';
 import { dayMonth, permissionActive, permissionRange } from './dashboard-stats';
 import {
   alertKindLabel, describeAlert, describeEvent, describeGps, describeReview, exceptionLabel, formatDay, formatTime,
   timeAgo, type Label as ToneLabel,
 } from './dashboard-helpers';
+import { ManualEntryDialog } from './manual-entry-dialog';
 import { SelfieDialog } from './selfie-dialog';
 import { errorText, keys, useRefresh } from './use-attendance';
 
@@ -89,7 +90,8 @@ export function FeedList(props: { events: FeedEvent[]; fresh?: Set<string>; show
 }
 
 // ── Unmarked ──────────────────────────────────────────────────────────────────
-export function UnmarkedList({ date = null }: { date?: string | null }) {
+export function UnmarkedList({ date = null, canCorrect = false }: { date?: string | null; canCorrect?: boolean }) {
+  const [adding, setAdding] = useState<UnmarkedEmployee | null>(null);
   const list = useQuery({
     queryKey: date === null ? keys.unmarked : [...keys.unmarked, date],
     queryFn: () => adminGet<{ workDate: string; unmarked: UnmarkedEmployee[] }>(date ? `/unmarked?date=${date}` : '/unmarked'),
@@ -106,17 +108,19 @@ export function UnmarkedList({ date = null }: { date?: string | null }) {
       </p>
       <div className="overflow-x-auto">
         <Table>
-          <TableHeader><TableRow><TableHead>Employee</TableHead><TableHead>Campus</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>Employee</TableHead><TableHead>Campus</TableHead>{canCorrect && <TableHead className="w-36" />}</TableRow></TableHeader>
           <TableBody>
             {rows.map(r => (
               <TableRow key={r.employeeId} data-testid="unmarked-row">
                 <TableCell><EmployeeLink id={r.employeeId} name={r.employeeName} code={r.employeeCode} /></TableCell>
                 <TableCell>{r.campusName}</TableCell>
+                {canCorrect && <TableCell className="text-right"><Button size="sm" variant="outline" data-testid="unmarked-add" onClick={() => setAdding(r)}>Add check-in</Button></TableCell>}
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
+      {adding && <ManualEntryDialog key={adding.employeeId} employeeId={adding.employeeId} employeeName={adding.employeeName} date={date ?? todayIst()} type="IN" open onClose={() => setAdding(null)} />}
     </>
   );
 }
@@ -154,7 +158,8 @@ function ExceptionDialog({ exception, onClose }: { exception: ExceptionRow; onCl
   );
 }
 
-export function ExceptionsList() {
+export function ExceptionsList({ canCorrect = false }: { canCorrect?: boolean } = {}) {
+  const [adding, setAdding] = useState<ExceptionRow | null>(null);
   const [selected, setSelected] = useState<ExceptionRow | null>(null);
   const list = useQuery({
     queryKey: keys.exceptions,
@@ -170,7 +175,7 @@ export function ExceptionsList() {
       <div className="overflow-x-auto">
         <Table>
           <TableHeader>
-            <TableRow><TableHead>Employee</TableHead><TableHead>Issue</TableHead><TableHead>Day</TableHead><TableHead>Campus</TableHead><TableHead className="w-28" /></TableRow>
+            <TableRow><TableHead>Employee</TableHead><TableHead>Issue</TableHead><TableHead>Day</TableHead><TableHead>Campus</TableHead><TableHead className="w-44" /></TableRow>
           </TableHeader>
           <TableBody>
             {rows.map(x => (
@@ -182,13 +187,17 @@ export function ExceptionsList() {
                 </TableCell>
                 <TableCell className="whitespace-nowrap">{formatDay(x.workDate)}</TableCell>
                 <TableCell>{x.campusName ?? '—'}</TableCell>
-                <TableCell><Button size="sm" variant="outline" onClick={() => setSelected(x)}>Review</Button></TableCell>
+                <TableCell className="space-x-1 whitespace-nowrap">
+                  {canCorrect && x.kind === 'MISSING_OUT' && <Button size="sm" variant="outline" data-testid="exception-add-out" onClick={() => setAdding(x)}>Add check-out</Button>}
+                  <Button size="sm" variant="outline" onClick={() => setSelected(x)}>Review</Button>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
       {selected && <ExceptionDialog key={selected.id} exception={selected} onClose={() => setSelected(null)} />}
+      {adding && <ManualEntryDialog key={adding.id} employeeId={adding.employeeId} employeeName={adding.employeeName} date={adding.workDate} type="OUT" open onClose={() => setAdding(null)} />}
     </>
   );
 }

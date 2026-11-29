@@ -25,6 +25,9 @@ import { loadWhatsAppConfig } from '../lib/attendance/whatsappSender';
 import leaveAdminRouter from './leaveAdmin';
 import { pickViewDate } from '../lib/attendance/viewDate';
 import { getMonthView, MAX_LOOKBACK_DAYS } from '../lib/attendance/dayViews';
+import { getEmployeeMonth } from '../lib/attendance/employeeHistory';
+import { addManualEntry, cancelEvent, validateCancel, validateManualEntry } from '../lib/attendance/manualEntry';
+import { employeeMonthSheets, fileSafe, tablesToXlsx } from '../lib/leave/reportExcel';
 import { weekdayOf } from '../lib/leave/calendar';
 import { countPendingApprovals, getDayNotice, listOnLeaveToday, leaveCalendar, calendarWindow, listPermissionsToday } from '../lib/leave/leaveDashboard';
 
@@ -296,6 +299,65 @@ router.get('/dashboard', handle(async (req, res) => {
     // Leave and permission, from decisions only: approved is "on leave"; pending is just a number waiting for the Director.
     leave: { onLeave, permissionsToday, pendingLeave: pending.leave, pendingPermission: pending.permission, calendar: { ...calendarWindow(ist.workDate), items: calendarLeave }, notice },
   });
+}));
+
+// ── One employee: a month of history, an Excel copy of it, and the Director's corrections ──────────────
+const isMonthText = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function employeeMonthFor(req: Request, res: Response) {
+  const id = toId(req.params.id);
+  if (!id) { bad(res, 'Invalid employee'); return null; }
+  const today = istParts(new Date()).workDate;
+  const month = isMonthText(req.query.month) ? req.query.month : today.slice(0, 7);
+  if (month > today.slice(0, 7)) { bad(res, 'That month has not started yet'); return null; }
+  if (`${month}-28` < addDays(today, -1100)) { bad(res, 'That month is too far back'); return null; }
+  const history = await getEmployeeMonth(db, { employeeId: id, month, today });
+  if (!history) { bad(res, 'Employee not found', 404); return null; }
+  return history;
+}
+
+router.get('/employees/:id/history', handle(async (req, res) => {
+  const history = await employeeMonthFor(req, res);
+  if (history) res.json(history);
+}));
+
+router.get('/employees/:id/history/download', handle(async (req, res) => {
+  const history = await employeeMonthFor(req, res);
+  if (!history) return;
+  const { userId } = actorOf(res);
+  const file = tablesToXlsx(employeeMonthSheets(history));
+  const name = `${fileSafe(`attendance-${history.employee.code}-${history.month}`)}.xlsx`;
+  await writeAudit(db, { actorType: 'USER', actorUserId: userId, action: 'LEAVE_REPORT_DOWNLOADED', entityType: 'report', entityId: 'Employee history', newValue: { file: name, employeeId: history.employee.id } });
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(file);
+}));
+
+/** Add a missed check-in or check-out. Only the Director; a reason is required and kept. */
+router.post('/employees/:id/attendance', handle(async (req, res) => {
+  const { userId, role } = actorOf(res);
+  if (role !== 'DIRECTOR') return bad(res, 'Only the Director can correct attendance', 403);
+  const id = toId(req.params.id);
+  if (!id) return bad(res, 'Invalid employee');
+  const v = validateManualEntry(req.body);
+  if (!v.ok) return bad(res, v.error);
+  const outcome = await addManualEntry(db, { ...v.value, employeeId: id, userId, now: new Date() });
+  if (!outcome.ok) return bad(res, outcome.message, outcome.code === 'NOT_FOUND' ? 404 : 409);
+  res.status(201).json(outcome);
+}));
+
+/** Cancel a wrong record (kept, marked not valid). Only the Director; a reason is required and kept. */
+router.post('/events/:id/cancel', handle(async (req, res) => {
+  const { userId, role } = actorOf(res);
+  if (role !== 'DIRECTOR') return bad(res, 'Only the Director can correct attendance', 403);
+  if (!UUID.test(String(req.params.id))) return bad(res, 'Invalid record');
+  const v = validateCancel(req.body);
+  if (!v.ok) return bad(res, v.error);
+  const outcome = await cancelEvent(db, { eventId: String(req.params.id), reason: v.value.reason, userId, now: new Date() });
+  if (!outcome.ok) return bad(res, outcome.message, outcome.code === 'NOT_FOUND' ? 404 : 409);
+  res.json({ ok: true });
 }));
 
 /**

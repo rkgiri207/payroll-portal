@@ -44,7 +44,8 @@ export const META: Record<string, Meta> = {
   max_failed_attempts: { label: 'Failed location attempts before the link locks', kind: 'int', help: 'After this many failures the employee is told, and the Director is alerted.' },
   missing_out_after_minutes: { label: 'Flag a missing check-out after', kind: 'int', unit: 'minutes after logout time', help: 'An employee who checked in but not out is flagged for review, never marked absent.' },
   allow_attendance_outside_academic_year: { label: 'Allow check-in and check-out outside the academic year', kind: 'switch', help: 'Off: an employee who sends IN or OUT on a date outside every academic year is told to contact the office. On: it is accepted and flagged "outside academic year". Academic years are set on the Holiday Calendar page.' },
-  selfie_retention_days: { label: 'Keep selfies for', kind: 'int', unit: 'days', help: 'Selfies are private. This sets how long they are kept (automatic deletion comes in a later phase).' },
+  auto_approve_normal_checkins: { label: 'Approve normal check-ins automatically', kind: 'switch', help: 'On: a check-in with a verified location that is on time, and any check-out, is approved by itself, so only late arrivals, days with no shift and other unusual ones wait in "Needs review". Selfies can still be opened for any record. Off: every check-in waits for you to review it. Attendance and alerts never wait for a review either way.' },
+  selfie_retention_days: { label: 'Keep selfies for', kind: 'int', unit: 'days', help: 'Selfies are private. They are deleted automatically, for good, once they are older than this. The check-in record itself (time, place, status) is kept.' },
   attendance_link_base_url: { label: 'Public address for attendance links', kind: 'text', help: 'Starts with https://. Leave empty to use the portal address.' },
   whatsapp_template_language: { label: 'WhatsApp template language', kind: 'text', help: 'Must match the language you chose in Meta, for example en.' },
   template_checkin: { label: 'Template name: check-in', kind: 'text', help: 'Must match the approved template name in Meta exactly.' },
@@ -67,7 +68,7 @@ const GROUPS: { title: string; description: string; keys: string[] }[] = [
   { title: 'Director alerts', description: 'Who is alerted on WhatsApp, and how often.', keys: ['director_whatsapp_e164', 'alert_mode', 'digest_interval_minutes'] },
   { title: 'Attendance rules', description: 'Defaults and limits. Campuses and shifts can override some of these.', keys: ['default_grace_minutes', 'default_geofence_radius_m', 'required_gps_accuracy_m', 'token_ttl_minutes', 'max_failed_attempts', 'missing_out_after_minutes', 'allow_attendance_outside_academic_year'] },
   { title: 'Leave and permission rules', description: 'Limits that apply to leave and permission requests. Leave types, balances and holidays have their own pages.', keys: ['leave_cap_per_campus_per_day', 'form_token_ttl_minutes', 'permission_max_minutes', 'permission_max_per_month'] },
-  { title: 'Photos and privacy', description: 'Selfies are stored privately and never sent on WhatsApp.', keys: ['selfie_retention_days'] },
+  { title: 'Photos and privacy', description: 'Selfies are stored privately and never sent on WhatsApp.', keys: ['auto_approve_normal_checkins', 'selfie_retention_days'] },
   { title: 'WhatsApp templates and links', description: 'Names must match your approved templates in Meta exactly.', keys: ['attendance_link_base_url', 'whatsapp_template_language', 'template_checkin', 'template_checkout', 'template_late', 'template_exception', 'template_missing_out', 'template_digest', 'template_leave_request', 'template_permission_request', 'template_leave_decision', 'template_permission_decision'] },
 ];
 

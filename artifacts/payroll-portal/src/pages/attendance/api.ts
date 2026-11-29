@@ -234,3 +234,28 @@ export async function adminDownload(path: string, fallbackName: string): Promise
   }
   return name;
 }
+
+// ── One employee's month (history) ───────────────────────────────────────────
+export interface DayHistory {
+  date: string; weekday: number; future: boolean; notice: DayNotice | null;
+  status: 'P' | 'L' | 'V' | 'O' | 'N' | null; halfLeave: boolean;
+  inTime: string | null; outTime: string | null; lateMinutes: number | null;
+  inEventId: string | null; outEventId: string | null;
+  location: { result: string; distanceM: number | null } | null;
+  source: 'WHATSAPP_LINK' | 'MANUAL' | null; manualReason: string | null; review: string | null;
+}
+export interface MonthStats {
+  workingDays: number; presentDays: number; onTimeDays: number; lateDays: number;
+  approvedLeaveDays: number; unpaidLeaveDays: number; lopDays: number;
+  noCheckInDays: number; missingCheckOuts: number; averageCheckIn: string | null;
+  permissionCount: number; attendancePercent: number | null;
+}
+export interface LeaveHistoryRow { id: string; leaveType: string; startDate: string; endDate: string; dayMode: string; totalDays: number; paidDays: number; lopDays: number; status: string; submittedAt: string }
+export interface LedgerRow { date: string; leaveType: string; entryType: string; amount: number; reason: string | null; balance: number }
+export interface PermissionHistoryRow { id: string; date: string; startTime: string; endTime: string; status: string }
+export interface EmployeeMonth {
+  employee: { id: number; code: string; name: string; designation: string | null; branch: string | null; active: boolean; campusName: string | null };
+  month: string; from: string; to: string; stats: MonthStats; days: DayHistory[];
+  leave: LeaveHistoryRow[]; academicYear: { id: number; label: string } | null;
+  balances: { leaveType: string; balance: number }[]; ledger: LedgerRow[]; permissions: PermissionHistoryRow[];
+}

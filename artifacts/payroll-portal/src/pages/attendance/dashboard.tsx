@@ -41,8 +41,8 @@ const readGlanceOpen = (): boolean => { try { return typeof window !== 'undefine
 const saveGlanceOpen = (open: boolean): void => { try { window.localStorage.setItem(GLANCE_KEY, open ? '1' : '0'); } catch { /* a private window cannot remember it: harmless */ } };
 
 /** The dashboard body, given data. Separate from the page so it can be tested without a network. */
-export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab: Tab; onTab(tab: Tab): void; onPickDate?(date: string): void }) {
-  const { data, fresh, tab, onTab, onPickDate } = props;
+export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab: Tab; onTab(tab: Tab): void; onPickDate?(date: string): void; canCorrect?: boolean }) {
+  const { data, fresh, tab, onTab, onPickDate, canCorrect = false } = props;
   const isToday = data.isToday;
   const when = isToday ? 'today' : 'that day';
   const s = data.summary;
@@ -224,7 +224,7 @@ export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab:
         <Card className="mt-4">
           <CardContent className="pt-6">
             <TabsContent value="feed" className="mt-0"><FeedList events={data.feed} fresh={fresh} /></TabsContent>
-            <TabsContent value="unmarked" className="mt-0"><UnmarkedList date={isToday ? null : data.viewDate} /></TabsContent>
+            <TabsContent value="unmarked" className="mt-0"><UnmarkedList date={isToday ? null : data.viewDate} canCorrect={canCorrect} /></TabsContent>
             <TabsContent value="leave" className="mt-0 space-y-6">
               <OnLeaveList items={leave.onLeave} />
               <div>
@@ -232,7 +232,7 @@ export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab:
                 <PermissionsList items={leave.permissionsToday} nowMinutes={nowMinutes} />
               </div>
             </TabsContent>
-            <TabsContent value="exceptions" className="mt-0"><ExceptionsList /></TabsContent>
+            <TabsContent value="exceptions" className="mt-0"><ExceptionsList canCorrect={canCorrect} /></TabsContent>
             <TabsContent value="review" className="mt-0"><PendingList /></TabsContent>
             <TabsContent value="alerts" className="mt-0">
               <p className="mb-3 text-sm text-muted-foreground">WhatsApp messages that failed to send, or are still being retried. They are never lost.</p>
@@ -339,7 +339,7 @@ export default function AttendanceDashboardPage() {
       {dash.isLoading ? (
         <div className="space-y-4"><Skeleton className="h-24 w-full" /><Skeleton className="h-64 w-full" /></div>
       ) : dash.data ? (
-        <DashboardView data={dash.data} fresh={fresh} tab={tab} onTab={setTab} onPickDate={d => { setDate(dash.data && d === dash.data.workDate ? null : d); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
+        <DashboardView data={dash.data} fresh={fresh} tab={tab} onTab={setTab} canCorrect={me.data?.role === 'DIRECTOR'} onPickDate={d => { setDate(dash.data && d === dash.data.workDate ? null : d); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
       ) : null}
       {dash.data && dash.data.alertMode !== 'individual' && (
         <AlertModeNote mode={dash.data.alertMode} />

@@ -17,6 +17,8 @@ export interface NewAttendanceEvent {
   serverTs: Date;
   /** True when the date is outside every academic year (only possible when the admin allows it). */
   outsideAcademicYear?: boolean;
+  /** Normal check-ins are approved by themselves (see autoApprove.ts); the rest wait for a person. */
+  review?: { status: 'APPROVED' | 'PENDING'; note: string | null };
 }
 
 export type RecordResult =
@@ -43,8 +45,9 @@ export async function recordAttendanceEvent(
          (employee_id, campus_id, event_type, work_date, punctuality, late_minutes,
           shift_login_time, shift_logout_time, shift_grace_minutes,
           gps_lat, gps_lng, gps_accuracy_m, gps_distance_m, gps_result,
-          selfie_path, source, token_id, server_ts, outside_academic_year)
-       values ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'PASSED', $14, 'WHATSAPP_LINK', $15, $16, $17)
+          selfie_path, source, token_id, server_ts, outside_academic_year, review_status, reviewed_at, review_note)
+       values ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'PASSED', $14, 'WHATSAPP_LINK', $15, $16, $17,
+               $18::text, case when $18::text = 'APPROVED' then now() else null end, $19::text)
        on conflict do nothing
        returning id, server_ts`,
       [
@@ -52,6 +55,7 @@ export async function recordAttendanceEvent(
         event.lateMinutes, event.shift?.loginTime ?? null, event.shift?.logoutTime ?? null,
         event.shift?.graceMinutes ?? null, event.gps.lat, event.gps.lng, event.gps.accuracyM,
         event.gps.distanceM, event.selfiePath, event.tokenId, event.serverTs, event.outsideAcademicYear ?? false,
+        event.review?.status ?? 'PENDING', event.review?.note ?? null,
       ],
     );
     const row = inserted.rows[0];

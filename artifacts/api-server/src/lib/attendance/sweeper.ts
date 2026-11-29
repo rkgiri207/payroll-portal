@@ -1,4 +1,6 @@
 import { portalBaseUrl, queueDigestAlert, queueExceptionAlert } from './alerts';
+import { purgeOncePerHour } from './selfiePurge';
+import { createSelfieStorage } from './selfieStorage';
 import { withTransaction, type Queryable } from './db';
 import type { ServiceDeps } from './attendanceService';
 import { openException } from './exceptionStore';
@@ -14,6 +16,8 @@ export interface SweepSummary {
   digestQueued: boolean;
   /** Set only on the one pass each day that runs the monthly leave accrual. */
   accrual?: { credits: number; adjustments: number };
+  /** Selfies deleted in this pass because they were older than the retention days. */
+  selfiesDeleted?: number;
   /** Names of steps that failed (details are logged by the caller). A failed step never blocks the others. */
   failedSteps: string[];
 }
@@ -131,6 +135,12 @@ export async function runSweep(deps: ServiceDeps): Promise<SweepSummary> {
     const accrued = await runAccrualOncePerDay(deps.pool, ist.workDate);
     if (accrued) summary.accrual = { credits: accrued.creditsPosted, adjustments: accrued.adjustmentsPosted };
   } catch { summary.failedSteps.push('leaveAccrual'); }
+
+  // Old selfies are deleted for good once past the retention days in Settings (the records themselves stay).
+  try {
+    const purged = await purgeOncePerHour(deps.pool, createSelfieStorage(deps.env), deps.now(), settings.selfieRetentionDays);
+    if (purged && purged.deleted > 0) summary.selfiesDeleted = purged.deleted;
+  } catch { summary.failedSteps.push('selfiePurge'); }
 
   try {
     // A few batches per pass; whatever is left is picked up on the next pass.

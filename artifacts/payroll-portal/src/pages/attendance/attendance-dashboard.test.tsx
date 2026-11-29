@@ -238,7 +238,7 @@ test('a dashboard in digest mode explains it is quieter on WhatsApp only', () =>
 });
 
 // ── Employee profile (basic) ──────────────────────────────────────────────────
-test('the employee profile shows registration, campuses and recent attendance, without selfies', () => {
+test('the employee profile shows registration, campuses and the attendance history, without selfies', () => {
   const profile: EmployeeProfile = {
     employee: { id: 7, employeeCode: 'T001', employeeName: 'Asha Rao', designation: 'Teacher', branch: 'Main', status: 'ACTIVE' },
     registration: { whatsapp: '********6605', attendanceApplicable: true },
@@ -255,9 +255,11 @@ test('the employee profile shows registration, campuses and recent attendance, w
   assert.match(html, /Main Campus/);
   assert.match(html, /Temporary/);
   assert.match(html, /05 Jan 2026/);
-  assert.match(html, /later phase/);
+  assert.match(html, /data-testid="employee-history-card"[\s\S]*?Attendance history/, 'the month-by-month history is on the profile');
+  assert.match(html, /Photographs are never shown here/);
+  assert.ok(!/later phase/.test(html), 'the history is no longer promised for later');
   assert.ok(!/View selfie/.test(html));                // selfies are never on the ordinary profile
-  assert.match(render(<ProfileView profile={{ ...profile, assignments: [], registration: null, recentEvents: [] }} />), /Not registered[\s\S]*No campus assigned[\s\S]*No attendance recorded yet/);
+  assert.match(render(<ProfileView profile={{ ...profile, assignments: [], registration: null, recentEvents: [] }} />), /Not registered[\s\S]*No campus assigned[\s\S]*Attendance history/);
 });
 
 // ── The glanceable layout ─────────────────────────────────────────────────────

@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import type { AttendanceRegister, RegisterCell } from '../attendance/dayViews';
+import type { EmployeeMonth } from '../attendance/employeeHistory';
 import type { MonthlyReport, OnLeaveReport, RegisterReport } from './reportStore';
 
 /**
@@ -171,4 +172,69 @@ export function registerDetailTable(r: AttendanceRegister): Table {
     lines: ['Times are India time. Days off and days that have not happened yet are left out.'],
     columns, rows, totals: [],
   };
+}
+
+// ── One employee's month ─────────────────────────────────────────────────────
+
+
+const SOURCE_TEXT: Record<string, string> = { WHATSAPP_LINK: 'WhatsApp link', MANUAL: 'Entered by the Director' };
+const LOCATION_TEXT: Record<string, string> = { PASSED: 'Verified', MANUAL: 'Entered by hand' };
+
+/** The sheets of one employee's month: summary, day by day, leave, balance ledger and permissions. */
+export function employeeMonthSheets(h: EmployeeMonth): { name: string; table: Table }[] {
+  const who = `${h.employee.name} (${h.employee.code})`;
+  const period = `${monthText(h.month)}: ${dateText(h.from)} to ${dateText(h.to)}`;
+  const s = h.stats;
+  const summaryRows: Cell[][] = [
+    ['Employee', who], ['Designation', h.employee.designation ?? ''], ['Campus', h.employee.campusName ?? ''], ['Period', period],
+    ['Working days', s.workingDays], ['Present days', s.presentDays], ['On-time arrivals', s.onTimeDays], ['Late arrivals', s.lateDays],
+    ['Approved leave days', s.approvedLeaveDays], ['Of which unpaid leave type', s.unpaidLeaveDays], ['Without pay (beyond balance)', s.lopDays],
+    ['No check-in (not an absence)', s.noCheckInDays], ['Missing check-outs', s.missingCheckOuts], ['Average check-in time (IST)', s.averageCheckIn ?? ''],
+    ['Permissions', s.permissionCount], ['Attendance % (of days expected so far)', s.attendancePercent === null ? '' : s.attendancePercent],
+    ...h.balances.map(b => [`Leave balance: ${b.leaveType}`, b.balance] as Cell[]),
+  ];
+  const summary: Table = {
+    title: `Attendance summary, ${who}`, lines: [period, 'No check-in is not an absence: nobody is marked absent automatically.'],
+    columns: [{ header: 'Measure', width: 40, kind: 'text' }, { header: 'Value', width: 36, kind: 'text' }],
+    rows: summaryRows, totals: [],
+  };
+  const daily: Table = {
+    title: `Day by day, ${who}`, lines: [period, 'P = on time, L = late, V = approved leave, N = expected but no check-in, O = not a working day. Times are India time.'],
+    columns: [
+      { header: 'Date', width: 13, kind: 'text' }, { header: 'Day', width: 7, kind: 'text' }, { header: 'Status', width: 16, kind: 'text' },
+      { header: 'Check-in', width: 10, kind: 'text' }, { header: 'Check-out', width: 11, kind: 'text' }, { header: 'Late by (minutes)', width: 16, kind: 'int' },
+      { header: 'Location', width: 16, kind: 'text' }, { header: 'Distance (m)', width: 12, kind: 'int' }, { header: 'Entered', width: 24, kind: 'text' }, { header: 'Reason for manual entry', width: 34, kind: 'text' },
+    ],
+    rows: h.days.filter(d => d.status !== null).map(d => [
+      dateText(d.date), WEEKDAY_SHORT[d.weekday], `${STATUS_TEXT[d.status!] ?? d.status}${d.halfLeave ? ' (half-day leave)' : ''}`,
+      d.inTime ?? '', d.outTime ?? '', d.lateMinutes, d.location ? (LOCATION_TEXT[d.location.result] ?? d.location.result) : '', d.location?.distanceM === null || !d.location ? null : Math.round(d.location.distanceM),
+      d.source ? (SOURCE_TEXT[d.source] ?? d.source) : '', d.manualReason ?? '',
+    ]),
+    totals: [],
+  };
+  const leave: Table = {
+    title: `Leave history, ${who}`, lines: ['The latest 50 leave requests.'],
+    columns: [
+      { header: 'Leave type', width: 18, kind: 'text' }, { header: 'From', width: 13, kind: 'text' }, { header: 'To', width: 13, kind: 'text' }, { header: 'Day', width: 12, kind: 'text' },
+      { header: 'Days', width: 8, kind: 'days' }, { header: 'Paid', width: 8, kind: 'days' }, { header: 'Without pay', width: 12, kind: 'days' }, { header: 'Status', width: 12, kind: 'text' },
+    ],
+    rows: h.leave.map(l => [l.leaveType, dateText(l.startDate), dateText(l.endDate), DAY_MODE[l.dayMode] ?? l.dayMode, l.totalDays, l.paidDays, l.lopDays, l.status.charAt(0) + l.status.slice(1).toLowerCase()]),
+    totals: [],
+  };
+  const ledger: Table = {
+    title: `Leave balance ledger, ${who}`, lines: [h.academicYear ? `Academic year ${h.academicYear.label}. Every credit, deduction and adjustment, with the running balance.` : 'No academic year covers this month.'],
+    columns: [
+      { header: 'Date', width: 13, kind: 'text' }, { header: 'Leave type', width: 18, kind: 'text' }, { header: 'Entry', width: 16, kind: 'text' },
+      { header: 'Amount', width: 10, kind: 'days' }, { header: 'Balance after', width: 14, kind: 'days' }, { header: 'Note', width: 50, kind: 'text' },
+    ],
+    rows: h.ledger.map(l => [dateText(l.date), l.leaveType, l.entryType.charAt(0) + l.entryType.slice(1).toLowerCase().replace('_', ' '), l.amount, l.balance, l.reason ?? '']),
+    totals: [],
+  };
+  const permissions: Table = {
+    title: `Permission history, ${who}`, lines: ['The latest 50 permission requests.'],
+    columns: [{ header: 'Date', width: 13, kind: 'text' }, { header: 'From', width: 9, kind: 'text' }, { header: 'To', width: 9, kind: 'text' }, { header: 'Status', width: 12, kind: 'text' }],
+    rows: h.permissions.map(p => [dateText(p.date), p.startTime, p.endTime, p.status.charAt(0) + p.status.slice(1).toLowerCase()]),
+    totals: [],
+  };
+  return [{ name: 'Summary', table: summary }, { name: 'Day by day', table: daily }, { name: 'Leave', table: leave }, { name: 'Balance ledger', table: ledger }, { name: 'Permissions', table: permissions }];
 }

@@ -54,7 +54,7 @@ export async function inBatches<T, R>(items: T[], size: number, fn: (item: T) =>
 const DAYS = `select g::date as d, extract(dow from g)::smallint as wd from generate_series($1::date, $2::date, interval '1 day') g`;
 
 /** Who is expected on each day of a range: every (day, employee) pair, from the shared definition, in ONE query. */
-export async function expectedPairs(q: Queryable, from: string, to: string): Promise<{ date: string; employeeId: number }[]> {
+export async function expectedPairs(q: Queryable, from: string, to: string, employeeId: number | null = null): Promise<{ date: string; employeeId: number }[]> {
   const { rows } = await q.query<{ d: string; employee_id: number }>(
     `with days as (${DAYS})
      select distinct to_char(days.d, 'YYYY-MM-DD') as d, ae.employee_id
@@ -63,8 +63,8 @@ export async function expectedPairs(q: Queryable, from: string, to: string): Pro
        join employees e on e.id = ae.employee_id
        join employee_campus_assignments a on a.employee_id = ae.employee_id
        join campuses c on c.id = a.campus_id and c.is_active
-      where ${forDays(EXPECTED_FILTER, 'days.d', 'days.wd')}`,
-    [from, to],
+      where ${forDays(EXPECTED_FILTER, 'days.d', 'days.wd')} and ($3::int is null or ae.employee_id = $3::int)`,
+    [from, to, employeeId],
   );
   return rows.map(r => ({ date: r.d, employeeId: r.employee_id }));
 }
@@ -197,8 +197,9 @@ export function buildRow(
 }
 
 export async function getAttendanceRegister(
-  q: Queryable, input: { month: string; today: string; search: string | null; limit?: number },
+  q: Queryable, input: { month: string; today: string; search: string | null; limit?: number; employeeId?: number | null },
 ): Promise<AttendanceRegister> {
+  const only = input.employeeId ?? null;
   const { from, to } = monthBounds(input.month);
   const allDates = datesBetween(from, to);
   const pastDates = allDates.filter(d => d <= input.today);
@@ -207,18 +208,18 @@ export async function getAttendanceRegister(
   const lastPast = pastDates.length > 0 ? pastDates[pastDates.length - 1] : null;
   const [notices, pairs, ev, lv] = await Promise.all([
     noticesBetween(q, from, to),
-    lastPast ? expectedPairs(q, from, lastPast) : Promise.resolve([] as { date: string; employeeId: number }[]),
+    lastPast ? expectedPairs(q, from, lastPast, only) : Promise.resolve([] as { date: string; employeeId: number }[]),
     q.query<{ employee_id: number; work_date: string; event_type: 'IN' | 'OUT'; t: string; punctuality: string; late_minutes: number | null }>(
       `select employee_id, to_char(work_date, 'YYYY-MM-DD') as work_date, event_type,
               to_char(server_ts at time zone 'Asia/Kolkata', 'HH24:MI') as t, punctuality, late_minutes
-         from attendance_events where is_valid and work_date between $1::date and $2::date order by server_ts`,
-      [from, to],
+         from attendance_events where is_valid and work_date between $1::date and $2::date and ($3::int is null or employee_id = $3::int) order by server_ts`,
+      [from, to, only],
     ),
     q.query<{ employee_id: number; leave_date: string; fraction: number }>(
       `select d.employee_id, to_char(d.leave_date, 'YYYY-MM-DD') as leave_date, d.fraction::float8 as fraction
          from leave_request_days d join leave_requests r on r.id = d.request_id and r.status = 'APPROVED'
-        where d.leave_date between $1::date and $2::date`,
-      [from, to],
+        where d.leave_date between $1::date and $2::date and ($3::int is null or d.employee_id = $3::int)`,
+      [from, to, only],
     ),
   ]);
   const days: RegisterDay[] = allDates.map(date => ({

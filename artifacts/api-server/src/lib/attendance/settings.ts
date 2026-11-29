@@ -17,6 +17,8 @@ export interface AttendanceSettings {
   missingOutAfterMinutes: number;
   selfieRetentionDays: number;
   allowOutsideAcademicYear: boolean;
+  /** Approve normal check-ins and check-outs by themselves, so only the unusual ones wait for review. */
+  autoApproveNormalCheckins: boolean;
   directorWhatsapp: string | null;
   alertMode: AlertMode;
   digestIntervalMinutes: number;
@@ -40,6 +42,7 @@ export const SETTING_DEFAULTS: AttendanceSettings = {
   missingOutAfterMinutes: 60,
   selfieRetentionDays: 90,
   allowOutsideAcademicYear: false,
+  autoApproveNormalCheckins: true,
   directorWhatsapp: null,
   alertMode: 'individual',
   digestIntervalMinutes: 60,
@@ -84,6 +87,7 @@ export const SETTING_RULES: Record<string, Rule> = {
   selfie_retention_days: intBetween(1, 3650),
   digest_interval_minutes: intBetween(5, 1440),
   allow_attendance_outside_academic_year: { validate: v => typeof v === 'boolean', description: 'on or off' },
+  auto_approve_normal_checkins: { validate: v => typeof v === 'boolean', description: 'on or off' },
   director_whatsapp_e164: {
     validate: v => v === null || (typeof v === 'string' && /^[1-9][0-9]{7,14}$/.test(v)),
     description: 'digits with country code (e.g. 919876543210), or empty',
@@ -168,6 +172,7 @@ export function parseSettings(rows: { key: string; value: unknown }[]): Attendan
     missingOutAfterMinutes: pick('missing_out_after_minutes', d.missingOutAfterMinutes),
     selfieRetentionDays: pick('selfie_retention_days', d.selfieRetentionDays),
     allowOutsideAcademicYear: pick('allow_attendance_outside_academic_year', d.allowOutsideAcademicYear),
+    autoApproveNormalCheckins: pick('auto_approve_normal_checkins', d.autoApproveNormalCheckins),
     directorWhatsapp: pick<string | null>('director_whatsapp_e164', d.directorWhatsapp),
     alertMode: pick<AlertMode>('alert_mode', d.alertMode),
     digestIntervalMinutes: pick('digest_interval_minutes', d.digestIntervalMinutes),

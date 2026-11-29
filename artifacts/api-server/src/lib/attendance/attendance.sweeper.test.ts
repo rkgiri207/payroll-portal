@@ -136,12 +136,12 @@ test('the leave accrual runs once a day: a second pass the same day skips it', a
   const result = await runSweep(depsFor(db));
   assert.equal(result.accrual, undefined, 'already done today');
   assert.equal(db.where(/from academic_years/).length, 0, 'and nothing was even loaded for it');
-  assert.equal(db.where(/insert into attendance_settings/).length, 0, 'the marker is left as it was');
+  assert.equal(db.where(/insert into attendance_settings/).filter(c => c.params[0] === 'leave_accrual_last_run').length, 0, 'the accrual marker is left as it was');
 });
 
 test('a failing leave accrual does not stop the other steps', async () => {
   const db = new FakeDb()
-    .on(/select value from attendance_settings where key = \$1/, () => { throw new Error('boom'); })
+    .on(/select value from attendance_settings where key = \$1/, params => { if (params[0] === 'leave_accrual_last_run') throw new Error('boom'); return { rows: [] }; })
     .on(/from attendance_settings/, { rows: [] })
     .on(/from attendance_events ev/, { rows: [] })
     .on(/with due as/, { rows: [{

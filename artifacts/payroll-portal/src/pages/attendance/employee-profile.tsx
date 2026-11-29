@@ -6,13 +6,13 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { adminGet, type EmployeeProfile } from './api';
-import { FeedList } from './dashboard-lists';
+import { EmployeeHistory } from './employee-history';
 import { formatDay } from './dashboard-helpers';
 import { AccessMessage } from './setup';
-import { errorText, keys } from './use-attendance';
+import { errorText, keys, useMe } from './use-attendance';
 
-/** Basic employee profile. Monthly statistics, calendar and history come in a later phase. */
-export function ProfileView({ profile }: { profile: EmployeeProfile }) {
+/** The employee's profile: who they are, and a month of attendance, leave, balance and permission history. */
+export function ProfileView({ profile, isDirector = false }: { profile: EmployeeProfile; isDirector?: boolean }) {
   const e = profile.employee;
   return (
     <div className="space-y-6">
@@ -47,15 +47,7 @@ export function ProfileView({ profile }: { profile: EmployeeProfile }) {
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Recent attendance</CardTitle>
-          <CardDescription>The latest check-ins and check-outs. Monthly statistics and the full history arrive in a later phase.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <FeedList events={profile.recentEvents} showSelfie={false} empty="No attendance recorded yet." />
-        </CardContent>
-      </Card>
+      <EmployeeHistory employeeId={e.id} employeeName={e.employeeName} isDirector={isDirector} />
     </div>
   );
 }
@@ -63,6 +55,7 @@ export function ProfileView({ profile }: { profile: EmployeeProfile }) {
 export default function EmployeeProfilePage() {
   const params = useParams<{ id: string }>();
   const id = Number(params.id);
+  const me = useMe();
   const profile = useQuery({
     queryKey: keys.profile(id),
     queryFn: () => adminGet<EmployeeProfile>(`/employees/${id}/profile`),
@@ -78,7 +71,7 @@ export default function EmployeeProfilePage() {
         profile.error && (profile.error as { status?: number }).status === 404
           ? <Alert variant="destructive"><AlertDescription>Employee not found.</AlertDescription></Alert>
           : <AccessMessage error={profile.error} />
-      ) : profile.data ? <ProfileView profile={profile.data} /> : <Alert variant="destructive"><AlertDescription>{errorText(null)}</AlertDescription></Alert>}
+      ) : profile.data ? <ProfileView profile={profile.data} isDirector={me.data?.role === 'DIRECTOR'} /> : <Alert variant="destructive"><AlertDescription>{errorText(null)}</AlertDescription></Alert>}
     </div>
   );
 }

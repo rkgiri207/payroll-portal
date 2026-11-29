@@ -2,6 +2,7 @@ import { portalBaseUrl, queueEventAlerts, queueExceptionAlert, queueEmployeeText
 import { getCampus, getEmployeeContact, getShifts, listAllowedCampuses } from './campusData';
 import { withTransaction } from './db';
 import { findEventByToken, recordAttendanceEvent } from './eventStore';
+import { decideReview } from './autoApprove';
 import { openException, type ExceptionKind } from './exceptionStore';
 import { evaluateLocation } from './geo';
 import { formatIstDate, formatIstTime, lockedText } from './messages';
@@ -268,6 +269,10 @@ export async function submitSelfie(
         shift: shift ? { loginTime: shift.loginTime, logoutTime: shift.logoutTime, graceMinutes: shift.graceMinutes } : null,
         gps: verified, selfiePath, tokenId: record.id, serverTs: now,
         outsideAcademicYear: isOutsideAcademicYear(yearLookup),
+        review: decideReview({
+          enabled: settings.autoApproveNormalCheckins, eventType: record.eventType, punctuality,
+          outsideAcademicYear: isOutsideAcademicYear(yearLookup),
+        }),
       },
       async (q, saved) => {
         await queueEventAlerts(q, {

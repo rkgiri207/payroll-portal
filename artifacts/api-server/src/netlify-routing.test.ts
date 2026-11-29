@@ -30,3 +30,12 @@ test("the employee page rules never take over public payslip links (/p/...)", ()
   assert.ok(!/^\/p\/\*/m.test(headers), "no header rule for /p/*");
   assert.match(headers, /^\/pm\/\*/m);
 });
+
+test("the first visit does not download the payslip PDF code or the attendance screens", () => {
+  const app = readFileSync(path.join(repositoryRoot, "artifacts/payroll-portal/src/App.tsx"), "utf8");
+  // Pages are loaded when opened (lazy), so the first download stays small. A plain import would put them back.
+  for (const page of ["payslips/index", "payroll/index", "attendance/dashboard", "attendance/setup", "attendance/leave-reports", "attendance/leave-policies"]) {
+    assert.ok(!new RegExp(`^import \w+ from '@/pages/${page.replace("/", "\/")}'`, "m").test(app), `${page} must not be a plain import`);
+    assert.ok(app.includes(`lazy(() => import('@/pages/${page}'))`), `${page} must be loaded lazily`);
+  }
+});

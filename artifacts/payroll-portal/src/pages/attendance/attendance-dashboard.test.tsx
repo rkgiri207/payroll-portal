@@ -3,9 +3,10 @@ import test from 'node:test';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Router } from 'wouter';
+import type { MonthView } from './api';
 import type { Dashboard, EmployeeProfile, ExceptionRow, FeedEvent, LeaveDashboard, UnmarkedEmployee } from './api';
-import { DashboardView } from './dashboard';
-import { LeaveCalendarCard, UpcomingLeavesList } from './dashboard-widgets';
+import { DashboardView, DayPicker } from './dashboard';
+import { LeaveCalendarCard, MonthGlanceCard, UpcomingLeavesList } from './dashboard-widgets';
 import {
   alertKindLabel, describeAlert, describeEvent, describeGps, describeReview, exceptionLabel, formatDay, formatTime,
   newEventIds, timeAgo,
@@ -98,7 +99,7 @@ const leaveData = (over: Partial<LeaveDashboard> = {}): LeaveDashboard => ({
 });
 
 const data = (over: Partial<Dashboard> = {}): Dashboard => ({
-  workDate: '2026-03-02', serverTime: '2026-03-02T05:30:00Z', alertMode: 'individual',
+  workDate: '2026-03-02', viewDate: '2026-03-02', isToday: true, serverTime: '2026-03-02T05:30:00Z', alertMode: 'individual',
   summary: { expected: 50, present: 41, late: 3, unmarked: 9, onLeave: 1, openExceptions: 2, pendingReview: 4 },
   leave: leaveData(),
   campuses: [
@@ -331,8 +332,9 @@ test('the leave calendar shows one month, marks the days with leave and highligh
   assert.match(html, /aria-label="Fri 13 Mar"/, 'a day with nobody away is not a button');
   assert.match(html, /ring-2 ring-primary/, 'today is ringed');
   assert.match(html, /Click a marked date to see who is away/);
-  assert.match(html, /aria-label="Previous month"[^>]*disabled/, 'March is the first month of the window');
-  assert.ok(!/aria-label="Next month"[^>]*disabled/.test(html), 'April can be shown');
+  const calendar = html.match(/data-testid="leave-calendar"[\s\S]*?Click a marked date/)?.[0] ?? '';
+  assert.match(calendar, /aria-label="Previous month"[^>]*disabled/, 'March is the first month of the window');
+  assert.ok(!/aria-label="Next month"[^>]*disabled/.test(calendar), 'April can be shown');
 });
 
 test('upcoming leaves list the people with their dates, soonest first, one row per leave', () => {
@@ -401,4 +403,88 @@ test('the campus table gains an On leave column and a small bar with the check-i
   assert.match(html, /Main Campus[\s\S]*?>30<[\s\S]*?>27<[\s\S]*?>2<[\s\S]*?>3<[\s\S]*?>1<[\s\S]*?90%/, '27 of 30 checked in');
   assert.match(html, /North Campus[\s\S]*?70%/, '14 of 20');
   assert.match(html, /aria-label="90% checked in"/);
+});
+
+// ── Looking back: a past day, and the month at a glance ──────────────────────
+const monthView = (over: Partial<MonthView> = {}): MonthView => ({
+  today: '2026-03-18', month: '2026-03', from: '2026-03-01', to: '2026-03-31',
+  days: [
+    { date: '2026-03-01', weekday: 0, expected: 0, present: 0, late: 0, unmarked: 0, onLeave: 0, notice: null },
+    { date: '2026-03-02', weekday: 1, expected: 50, present: 48, late: 3, unmarked: 2, onLeave: 1, notice: null },
+    { date: '2026-03-03', weekday: 2, expected: 50, present: 35, late: 1, unmarked: 15, onLeave: 0, notice: null },
+    { date: '2026-03-04', weekday: 3, expected: 50, present: 20, late: 0, unmarked: 30, onLeave: 2, notice: null },
+    { date: '2026-03-05', weekday: 4, expected: 0, present: 0, late: 0, unmarked: 0, onLeave: 0, notice: { kind: 'HOLIDAY', name: 'Ugadi' } },
+    { date: '2026-03-18', weekday: 3, expected: 40, present: 30, late: 2, unmarked: 10, onLeave: 0, notice: null },
+  ],
+  ...over,
+});
+const glance = (over: Partial<Parameters<typeof MonthGlanceCard>[0]> = {}) => render(<MonthGlanceCard
+  view={monthView()} loading={false} failed={false} month="2026-03" today="2026-03-18" viewDate="2026-03-03" onMonth={() => {}} onPick={() => {}} {...over} />);
+
+test('the month at a glance colours each day by how many checked in, and calls non-working days Off', () => {
+  const html = glance();
+  assert.match(html, /data-testid="glance-month"[^>]*>March 2026</);
+  const days = html.match(/data-testid="glance-day"[^>]*>/g) ?? [];
+  assert.equal(days.length, 31, 'every day of March has a box');
+  assert.match(html, /aria-label="Mon 02 Mar: 96% checked in, 3 late, 1 on leave"/);
+  assert.match(html, /aria-label="Tue 03 Mar: 70% checked in, 1 late, 0 on leave"/);
+  assert.match(html, /aria-label="Wed 04 Mar: 40% checked in, 0 late, 2 on leave"/);
+  assert.match(html, /aria-label="Thu 05 Mar: no working day, Ugadi"/, 'the holiday name is there');
+  assert.match(html, /aria-label="Sun 01 Mar: no working day"/);
+  assert.match(html, /aria-label="Fri 20 Mar: not yet"/, 'days still to come are not shown');
+  assert.match(html, /border-emerald-500\/40 bg-emerald-500\/10[^"]*"[^>]*>[\s\S]*?96%/, '90% or more is green');
+  assert.match(html, /bg-amber-500\/15[\s\S]*?70%/, '60 to 89% is amber');
+  assert.match(html, /bg-red-500\/15[\s\S]*?40%/, 'under 60% is red');
+  assert.match(html, />Off</);
+});
+
+test('the month shows today ringed, the picked day marked, and totals in plain words', () => {
+  const html = glance();
+  assert.match(html, /ring-2 ring-primary[^>]*>[\s\S]*?18[\s\S]*?75%/, 'today (18 Mar) is ringed');
+  assert.equal((html.match(/aria-pressed="true"/g) ?? []).length, 1);
+  assert.match(html, /aria-pressed="true"[^>]*aria-label="Tue 03 Mar|aria-label="Tue 03 Mar[^>]*aria-pressed="true"/, 'the day being shown is the picked one');
+  // 4 working days: expected 190, came min(present, expected) = 48 + 35 + 20 + 30 = 133 -> 70%
+  assert.match(html, /Over <strong>4<\/strong> working days: <strong>70%<\/strong> of those expected checked in, 6 late arrivals, 3 person-days of leave, 57 person-days with no check-in/);
+  assert.match(html, /never an absence/);
+  assert.match(html, /aria-label="Previous month"/);
+  assert.match(html, /aria-label="Next month"[^>]*disabled/, 'the current month is the last one');
+});
+
+test('an earlier month can go forward again; loading and errors are said plainly', () => {
+  assert.ok(!/aria-label="Next month"[^>]*disabled/.test(glance({ month: '2026-02', view: monthView({ month: '2026-02', days: [] }) })));
+  assert.match(glance({ view: undefined, loading: true }), /Loading the month/);
+  assert.match(glance({ view: undefined, loading: false, failed: true }), /Could not load this month/);
+  assert.match(glance({ view: monthView({ days: [] }) }), /Nobody was expected to check in on any day so far this month/);
+});
+
+test('the day picker never offers the future and has a way back to today', () => {
+  const at = render(<DayPicker today="2026-03-18" value="2026-03-18" onChange={() => {}} />);
+  assert.match(at, /type="date"[^>]*max="2026-03-18"[^>]*value="2026-03-18"|value="2026-03-18"[^>]*max="2026-03-18"|max="2026-03-18"/);
+  assert.match(at, /aria-label="Next day"[^>]*disabled=""/, 'no day after today');
+  assert.match(at, /disabled=""[^>]*>Today</, 'already on today');
+  const past = render(<DayPicker today="2026-03-18" value="2026-03-10" onChange={() => {}} />);
+  assert.ok(!/aria-label="Next day"[^>]*disabled=""/.test(past));
+  assert.ok(!/disabled=""[^>]*>Today</.test(past));
+  assert.match(past, /aria-label="Previous day"/);
+});
+
+test('a past day says so, has its own wording, and offers a way back', () => {
+  const html = render(<DashboardView data={data({ viewDate: '2026-02-27', isToday: false })} fresh={new Set()} tab="feed" onTab={() => {}} onPickDate={() => {}} />);
+  assert.match(html, /data-testid="past-day-banner"[\s\S]*?Fri 27 Feb[\s\S]*?a past day[\s\S]*?do not update[\s\S]*?Back to today/);
+  assert.match(html, /as of now/, 'what is waiting is always as of now');
+  assert.match(html, /On leave on Fri 27 Feb/);
+  assert.match(html, /were expected/);
+  assert.ok(!/should check in today/.test(html));
+  assert.match(html, /data-testid="glance-card"/);
+  const today = render(<DashboardView data={data()} fresh={new Set()} tab="feed" onTab={() => {}} />);
+  assert.ok(!/data-testid="past-day-banner"/.test(today), 'today has no banner');
+  assert.match(today, /On leave today/);
+});
+
+test('the month card starts closed so opening the dashboard does not fetch a month; the button opens it', () => {
+  const html = view(data());
+  assert.match(html, /data-testid="glance-card"/);
+  assert.match(html, /aria-expanded="false"[^>]*data-testid="glance-toggle"[^>]*>Show the month</);
+  assert.ok(!/data-testid="month-glance"/.test(html), 'no month grid until it is opened');
+  assert.ok(!/data-testid="glance-day"/.test(html));
 });

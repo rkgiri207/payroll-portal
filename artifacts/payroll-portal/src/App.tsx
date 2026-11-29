@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from 'next-themes';
 import { Clock3 } from 'lucide-react';
@@ -16,19 +16,25 @@ import {
 
 import LoginPage from '@/pages/login';
 import DashboardPage from '@/pages/dashboard';
-import SettingsPage from '@/pages/settings';
 
-import PayrollWizardPage from '@/pages/payroll/index';
-import PayrollHistoryPage from '@/pages/payroll/history';
-import PayrollRunDetailPage from '@/pages/payroll/run-detail';
-import PayslipsPage from '@/pages/payslips/index';
-import AttendanceSetupPage from '@/pages/attendance/setup';
-import AttendanceDashboardPage from '@/pages/attendance/dashboard';
-import EmployeeProfilePage from '@/pages/attendance/employee-profile';
-import HolidayCalendarPage from '@/pages/attendance/holidays';
-import LeavePoliciesPage from '@/pages/attendance/leave-policies';
-import LeaveRequestsPage from '@/pages/attendance/leave-requests';
-import LeaveReportsPage from '@/pages/attendance/leave-reports';
+// Every other page is loaded only when it is opened, so the first visit downloads a small app file and
+// attendance users never download the payslip PDF code (and the other way round). Nothing about a page changes.
+const SettingsPage = lazy(() => import('@/pages/settings'));
+const PayrollWizardPage = lazy(() => import('@/pages/payroll/index'));
+const PayrollHistoryPage = lazy(() => import('@/pages/payroll/history'));
+const PayrollRunDetailPage = lazy(() => import('@/pages/payroll/run-detail'));
+const PayslipsPage = lazy(() => import('@/pages/payslips/index'));
+const AttendanceSetupPage = lazy(() => import('@/pages/attendance/setup'));
+const AttendanceDashboardPage = lazy(() => import('@/pages/attendance/dashboard'));
+const EmployeeProfilePage = lazy(() => import('@/pages/attendance/employee-profile'));
+const HolidayCalendarPage = lazy(() => import('@/pages/attendance/holidays'));
+const LeavePoliciesPage = lazy(() => import('@/pages/attendance/leave-policies'));
+const LeaveRequestsPage = lazy(() => import('@/pages/attendance/leave-requests'));
+const LeaveReportsPage = lazy(() => import('@/pages/attendance/leave-reports'));
+
+function PageLoading() {
+  return <div className="p-8 text-sm text-muted-foreground" role="status" aria-live="polite" data-testid="page-loading">Loading…</div>;
+}
 
 import {
   Route,
@@ -63,6 +69,7 @@ function Router() {
       {/* Protected Routes wrapped in Shell */}
       <Route path="/.*">
         <LayoutShell>
+          <Suspense fallback={<PageLoading />}>
           <Switch>
             <Route path="/" component={DashboardPage} />
             <Route path="/settings" component={SettingsPage} />
@@ -79,6 +86,7 @@ function Router() {
             <Route path="/leave/reports" component={LeaveReportsPage} />
             <Route component={NotFound} />
           </Switch>
+          </Suspense>
         </LayoutShell>
       </Route>
     </Switch>

@@ -16,8 +16,8 @@ import { adminDownload, todayIst } from './api';
 import { formatRange } from './holiday-helpers';
 import { useAcademicYears } from './leave-api';
 import { useLeaveTypes } from './leave-policy-api';
-import { queryString, useReport, type MonthlyReport, type OnLeaveReport, type Params, type RegisterReport } from './report-api';
-import { DAY_MODE_TEXT, defaultYearId, leaveRangeText, monthText, previousMonth, rangeProblem, rowsText, thisMonthRange, yearMonths } from './report-helpers';
+import { queryString, useReport, type AttendanceRegister, type MonthlyReport, type OnLeaveReport, type Params, type RegisterReport } from './report-api';
+import { CELL_CLASS, cellText, cellTitle, DAY_MODE_TEXT, defaultYearId, leaveRangeText, monthText, previousMonth, rangeProblem, rowsText, STATUS_WORDS, thisMonthRange, yearMonths } from './report-helpers';
 import { AccessMessage } from './setup';
 import { daysText } from './year-end-helpers';
 import { errorText, useMe } from './use-attendance';
@@ -351,14 +351,126 @@ function OnLeaveTab() {
   );
 }
 
+// ── Daily attendance register ────────────────────────────────────────────────
+
+export function AttendanceRegisterView({ report }: { report: AttendanceRegister }) {
+  if (report.rows.length === 0) return <p className="py-6 text-center text-sm text-muted-foreground" data-testid="report-empty">Nobody matches these filters in {monthText(report.month)}.</p>;
+  const sum = (pick: (r: AttendanceRegister['rows'][number]) => number) => report.rows.reduce((s, r) => s + pick(r), 0);
+  return (
+    <div className="space-y-3" data-testid="attendance-register">
+      <Truncated show={report.truncated} />
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs" data-testid="register-legend">
+        {(['P', 'L', 'V', 'N', 'O'] as const).map(k => (
+          <li key={k} className="flex items-center gap-1.5">
+            <span className={`inline-flex h-5 w-5 items-center justify-center rounded font-semibold ${CELL_CLASS[k]}`}>{k === 'O' ? '\u00b7' : k}</span>{STATUS_WORDS[k]}
+          </li>
+        ))}
+        <li className="flex items-center gap-1.5"><span className="inline-flex h-5 w-5 items-center justify-center rounded font-semibold">{'\u00bd'}</span>Half a day of approved leave</li>
+      </ul>
+      <div className="overflow-x-auto rounded-md border">
+        <table className="w-max min-w-full border-collapse text-xs">
+          <thead>
+            <tr className="bg-muted/50">
+              <th className="sticky left-0 z-10 min-w-48 bg-muted px-2 py-2 text-left font-medium">Employee</th>
+              {report.days.map(d => (
+                <th key={d.date} className={`w-8 min-w-8 px-0.5 py-1 text-center font-medium ${d.notice ? 'bg-muted' : ''}`} title={d.notice ? `${d.date.slice(8, 10)}: ${d.notice.name}` : undefined}>
+                  <div>{d.day}</div><div className="text-[10px] font-normal text-muted-foreground">{['S', 'M', 'T', 'W', 'T', 'F', 'S'][d.weekday]}</div>
+                </th>
+              ))}
+              {['Present', 'Late', 'Leave', 'No check-in', 'Missing out'].map(h => <th key={h} className="px-2 py-2 text-right font-medium">{h}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {report.rows.map(r => (
+              <tr key={r.employeeId} className="border-t" data-testid="register-employee-row">
+                <td className="sticky left-0 z-10 bg-card px-2 py-1.5">
+                  <div className="font-medium">{r.employeeName}{!r.active && <Badge variant="outline" className="ml-2">Inactive</Badge>}</div>
+                  <div className="text-muted-foreground">{r.employeeCode}{r.campusName ? ` \u00b7 ${r.campusName}` : ''}</div>
+                </td>
+                {r.cells.map((c, i) => (
+                  <td key={i} className="p-0.5 text-center" title={cellTitle(c, report.days[i])}>
+                    <span
+                      data-testid="register-cell" data-status={c.status ?? ''} aria-label={cellTitle(c, report.days[i])}
+                      className={`inline-flex h-6 w-7 items-center justify-center rounded font-semibold ${c.status ? CELL_CLASS[c.status] : ''}`}
+                    >{cellText(c)}</span>
+                  </td>
+                ))}
+                <td className="px-2 text-right tabular-nums">{r.totals.present}</td>
+                <td className="px-2 text-right tabular-nums">{r.totals.late}</td>
+                <td className="px-2 text-right tabular-nums">{num(r.totals.leaveDays)}</td>
+                <td className="px-2 text-right tabular-nums">{r.totals.noCheckIn}</td>
+                <td className="px-2 text-right tabular-nums">{r.totals.missingCheckOut}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t bg-muted/40 font-semibold" data-testid="register-total">
+              <td className="sticky left-0 z-10 bg-muted px-2 py-1.5">Total, {rowsText(report.rows.length)}</td>
+              {report.days.map(d => <td key={d.date} />)}
+              <td className="px-2 text-right tabular-nums">{sum(r => r.totals.present)}</td>
+              <td className="px-2 text-right tabular-nums">{sum(r => r.totals.late)}</td>
+              <td className="px-2 text-right tabular-nums">{num(sum(r => r.totals.leaveDays))}</td>
+              <td className="px-2 text-right tabular-nums">{sum(r => r.totals.noCheckIn)}</td>
+              <td className="px-2 text-right tabular-nums">{sum(r => r.totals.missingCheckOut)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        A day with no check-in (N) is not an absence: nobody is marked absent automatically, and a person decides what it means. Hover over a box for the check-in and check-out times.
+        The Excel file has this grid and a second sheet listing every day with its times.
+      </p>
+    </div>
+  );
+}
+
+function AttendanceRegisterTab() {
+  const years = useAcademicYears();
+  const [month, setMonth] = useState<string>(todayIst().slice(0, 7));
+  const [search, setSearch] = useState('');
+  const [applied, setApplied] = useState<Params | null>({ month: todayIst().slice(0, 7) });
+  const report = useReport<AttendanceRegister>('attendance-register', applied);
+  const current = todayIst().slice(0, 7);
+  const options = Array.from(new Set([...(years.data ?? []).flatMap(y => yearMonths(y.startDate, y.endDate)), month])).filter(m => m <= current).sort().reverse();
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-lg">Daily attendance register</CardTitle>
+        <CardDescription>Every employee against every day of a month: on time, late, on leave, no check-in. This is the sheet to print or keep at month end.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <form className="flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); setApplied({ month, search: search.trim() || null }); }}>
+          <div className="w-48 space-y-1">
+            <span className="text-xs font-medium text-muted-foreground">Month</span>
+            <Select value={month} onValueChange={setMonth}>
+              <SelectTrigger aria-label="Month"><SelectValue /></SelectTrigger>
+              <SelectContent>{options.map(m => <SelectItem key={m} value={m}>{monthText(m)}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="min-w-48 flex-1 space-y-1">
+            <span className="text-xs font-medium text-muted-foreground">Employee</span>
+            <Input aria-label="Search by name or code" placeholder="Name or code" value={search} onChange={e => setSearch(e.target.value)} />
+          </div>
+          <Button type="submit">Show</Button>
+          <DownloadButton path="/leave/reports/attendance-register/download" params={applied ?? {}} fallback="attendance-register.xlsx" disabled={applied === null || !report.data || report.data.rows.length === 0} />
+        </form>
+        {report.isLoading && <Loading />}
+        {report.isError && <Alert variant="destructive"><AlertDescription>{errorText(report.error)}</AlertDescription></Alert>}
+        {report.data && <AttendanceRegisterView report={report.data} />}
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function LeaveReportsPage() {
   const me = useMe();
-  if (me.isLoading) return <Skeleton className="h-48 w-full" />;
+  // The reports start loading at once, side by side with the access check; an access problem replaces the page.
   if (me.isError) return <AccessMessage error={me.error} />;
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Leave reports</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Leave and attendance reports</h1>
         <p className="text-sm text-muted-foreground">See each report here and download it as an Excel file. Personal reasons for leave are never included.</p>
       </div>
       <Tabs defaultValue="register">
@@ -366,10 +478,12 @@ export default function LeaveReportsPage() {
           <TabsTrigger value="register">Leave register</TabsTrigger>
           <TabsTrigger value="monthly">Monthly summary</TabsTrigger>
           <TabsTrigger value="onleave">Who is on leave</TabsTrigger>
+          <TabsTrigger value="attendance">Attendance register</TabsTrigger>
         </TabsList>
         <TabsContent value="register" className="mt-4"><RegisterTab /></TabsContent>
         <TabsContent value="monthly" className="mt-4"><MonthlyTab /></TabsContent>
         <TabsContent value="onleave" className="mt-4"><OnLeaveTab /></TabsContent>
+        <TabsContent value="attendance" className="mt-4"><AttendanceRegisterTab /></TabsContent>
       </Tabs>
     </div>
   );

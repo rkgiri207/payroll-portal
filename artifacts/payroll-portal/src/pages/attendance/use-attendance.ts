@@ -10,6 +10,8 @@ export const keys = {
   employees: (params: string) => ['attendance', 'employees', params] as const,
   assignments: (employeeId: number) => ['attendance', 'assignments', employeeId] as const,
   dashboard: ['attendance', 'dashboard'] as const,
+  dashboardDay: (date: string | null) => ['attendance', 'dashboard', date ?? 'today'] as const,
+  month: (month: string) => ['attendance', 'month', month] as const,
   unmarked: ['attendance', 'unmarked'] as const,
   exceptions: ['attendance', 'exceptions'] as const,
   pending: ['attendance', 'pending-review'] as const,

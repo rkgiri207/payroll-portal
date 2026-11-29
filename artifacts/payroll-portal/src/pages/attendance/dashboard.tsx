@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  AlertTriangle, CalendarDays, Camera, CheckCircle2, ClipboardList, Clock, MessageSquareWarning, Plane, RefreshCw, Timer, UserCheck, UserX, Users,
+  AlertTriangle, CalendarDays, Camera, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock, MessageSquareWarning, Plane, RefreshCw, Timer, UserCheck, UserX, Users,
 } from 'lucide-react';
 import { Link } from 'wouter';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -12,15 +12,17 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
-import { adminGet, type Dashboard, type FeedEvent } from './api';
+import { adminGet, adminPost, ApiError, type Dashboard, type FeedEvent, type MonthView } from './api';
 import {
   AlertProblems, ExceptionsList, FeedList, OnLeaveList, PendingList, PermissionsList, UnmarkedList,
 } from './dashboard-lists';
 import {
   attendanceSegments, attentionTotal, campusRate, checkInRate, istMinutes, noticeFor, permissionActive, rateTone, type Attention, type Tone,
 } from './dashboard-stats';
-import { Kpi, LeaveCalendarCard, MiniBar, OnLeaveTodayList, StatusBar, toneText, UpcomingLeavesList } from './dashboard-widgets';
+import { Kpi, LeaveCalendarCard, MiniBar, MonthGlanceCard, OnLeaveTodayList, StatusBar, toneText, UpcomingLeavesList } from './dashboard-widgets';
+import { stepDate } from './month-glance';
 import { formatDay, formatTime, newEventIds } from './dashboard-helpers';
+import { dayLabel } from './leave-calendar';
 import { AccessMessage } from './setup';
 import { keys, useMe } from './use-attendance';
 
@@ -34,9 +36,15 @@ const NOTICE_STYLE: Record<Tone, string> = {
   neutral: 'border-border bg-muted/40',
 };
 
+const GLANCE_KEY = 'attendance.glanceOpen';
+const readGlanceOpen = (): boolean => { try { return typeof window !== 'undefined' && window.localStorage.getItem(GLANCE_KEY) === '1'; } catch { return false; } };
+const saveGlanceOpen = (open: boolean): void => { try { window.localStorage.setItem(GLANCE_KEY, open ? '1' : '0'); } catch { /* a private window cannot remember it: harmless */ } };
+
 /** The dashboard body, given data. Separate from the page so it can be tested without a network. */
-export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab: Tab; onTab(tab: Tab): void }) {
-  const { data, fresh, tab, onTab } = props;
+export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab: Tab; onTab(tab: Tab): void; onPickDate?(date: string): void }) {
+  const { data, fresh, tab, onTab, onPickDate } = props;
+  const isToday = data.isToday;
+  const when = isToday ? 'today' : 'that day';
   const s = data.summary;
   const leave = data.leave;
   const failed = data.alertProblems.filter(p => p.status === 'FAILED').length;
@@ -49,6 +57,15 @@ export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab:
   const awayNow = leave.permissionsToday.filter(p => permissionActive(p, nowMinutes)).length;
   const [month, setMonth] = useState(data.workDate.slice(0, 7));
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [glanceMonth, setGlanceMonth] = useState(data.viewDate.slice(0, 7));
+  const [glanceOpen, setGlanceOpen] = useState(readGlanceOpen);
+  const glance = useQuery({
+    queryKey: keys.month(glanceMonth),
+    queryFn: () => adminGet<MonthView>(`/dashboard/month?month=${glanceMonth}`),
+    enabled: glanceOpen,
+    staleTime: glanceMonth === data.workDate.slice(0, 7) ? 30_000 : 10 * 60_000,
+    retry: false,
+  });
 
   return (
     <div className="space-y-6">
@@ -61,6 +78,17 @@ export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab:
             </Alert>
           ))}
         </div>
+      )}
+
+      {!isToday && (
+        <Alert data-testid="past-day-banner">
+          <CalendarDays className="h-4 w-4" />
+          <AlertDescription>
+            You are looking at <strong>{dayLabel(data.viewDate)}</strong>, a past day. These are that day's numbers and they do not update.
+            "Needs your attention" is as of now.{' '}
+            {onPickDate && <button type="button" className="font-medium underline underline-offset-4" onClick={() => onPickDate(data.workDate)}>Back to today</button>}
+          </AlertDescription>
+        </Alert>
       )}
 
       {notice && (
@@ -76,7 +104,7 @@ export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab:
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Checked in</p>
             <p className={cn('text-6xl font-bold leading-none tabular-nums', toneText(rateTone(rate)))} data-testid="hero-rate">{rate === null ? '—' : `${rate}%`}</p>
             <p className="mt-2 text-sm text-muted-foreground">
-              {rate === null ? 'Nobody is expected to check in today' : `${s.present} of ${s.expected} expected`}
+              {rate === null ? (isToday ? 'Nobody is expected to check in today' : 'Nobody was expected to check in that day') : `${s.present} of ${s.expected} expected`}
             </p>
           </div>
           <StatusBar segments={segments} total={total} />
@@ -84,17 +112,17 @@ export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab:
       </Card>
 
       <section aria-label="Today" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Kpi label="Expected" value={s.expected} hint="should check in today" icon={Users} />
+        <Kpi label="Expected" value={s.expected} hint={isToday ? "should check in today" : "were expected"} icon={Users} />
         <Kpi label="Present" value={s.present} hint="checked in" icon={UserCheck} tone="good" colourWhenAboveZero={false} />
         <Kpi label="Late" value={s.late} hint="after the grace period" icon={Clock} tone="warn" />
         <Kpi label="Unmarked" value={s.unmarked} hint="no check-in yet" icon={UserX} tone="warn" onClick={() => onTab('unmarked')} />
-        <Kpi label="On leave" value={s.onLeave} hint="approved for today" icon={Plane} tone="info" colourWhenAboveZero={false} onClick={() => onTab('leave')} />
-        <Kpi label="On permission" value={leave.permissionsToday.length} hint={awayNow > 0 ? `${awayNow} away right now` : 'approved for today'} icon={Timer} tone="info" colourWhenAboveZero={false} onClick={() => onTab('leave')} />
+        <Kpi label="On leave" value={s.onLeave} hint={isToday ? "approved for today" : "approved that day"} icon={Plane} tone="info" colourWhenAboveZero={false} onClick={() => onTab('leave')} />
+        <Kpi label="On permission" value={leave.permissionsToday.length} hint={isToday && awayNow > 0 ? `${awayNow} away right now` : isToday ? 'approved for today' : 'approved that day'} icon={Timer} tone="info" colourWhenAboveZero={false} onClick={() => onTab('leave')} />
       </section>
 
       <section aria-label="Needs your attention" className="space-y-3">
         <div className="flex items-center gap-3">
-          <h2 className="text-lg font-semibold">Needs your attention</h2>
+          <h2 className="text-lg font-semibold">Needs your attention{!isToday && <span className="ml-2 text-sm font-normal text-muted-foreground">as of now</span>}</h2>
           {needs === 0
             ? <Badge className="gap-1 bg-emerald-600 hover:bg-emerald-600" data-testid="all-clear"><CheckCircle2 className="h-3.5 w-3.5" />All clear</Badge>
             : <Badge variant="secondary" data-testid="attention-count">{needs} to look at</Badge>}
@@ -107,6 +135,23 @@ export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab:
           <Kpi label="Failed alerts" value={failed} hint="WhatsApp not sent" icon={MessageSquareWarning} tone="bad" onClick={() => onTab('alerts')} />
         </div>
       </section>
+
+      <Card data-testid="glance-card">
+        <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+          <CardTitle className="text-lg">Month at a glance</CardTitle>
+          <Button type="button" variant="outline" size="sm" aria-expanded={glanceOpen} data-testid="glance-toggle" onClick={() => { setGlanceOpen(o => { saveGlanceOpen(!o); return !o; }); }}>
+            {glanceOpen ? 'Hide' : 'Show the month'}
+          </Button>
+        </CardHeader>
+        {glanceOpen && (
+          <CardContent>
+            <MonthGlanceCard
+              view={glance.data} loading={glance.isLoading} failed={glance.isError} month={glanceMonth} today={data.workDate}
+              viewDate={data.viewDate} onMonth={setGlanceMonth} onPick={date => onPickDate?.(date)}
+            />
+          </CardContent>
+        )}
+      </Card>
 
       <div className="grid gap-6 lg:grid-cols-3">
         {data.campuses.length > 0 && (
@@ -156,7 +201,7 @@ export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab:
 
       <div className="grid gap-6 md:grid-cols-2">
         <Card data-testid="onleave-card">
-          <CardHeader className="pb-2"><CardTitle className="text-lg">On leave today</CardTitle></CardHeader>
+          <CardHeader className="pb-2"><CardTitle className="text-lg">{isToday ? 'On leave today' : `On leave on ${dayLabel(data.viewDate)}`}</CardTitle></CardHeader>
           <CardContent><OnLeaveTodayList items={leave.onLeave} onMore={() => onTab('leave')} /></CardContent>
         </Card>
         <Card data-testid="upcoming-card">
@@ -179,11 +224,11 @@ export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab:
         <Card className="mt-4">
           <CardContent className="pt-6">
             <TabsContent value="feed" className="mt-0"><FeedList events={data.feed} fresh={fresh} /></TabsContent>
-            <TabsContent value="unmarked" className="mt-0"><UnmarkedList /></TabsContent>
+            <TabsContent value="unmarked" className="mt-0"><UnmarkedList date={isToday ? null : data.viewDate} /></TabsContent>
             <TabsContent value="leave" className="mt-0 space-y-6">
               <OnLeaveList items={leave.onLeave} />
               <div>
-                <h3 className="mb-2 text-sm font-semibold">Permission today</h3>
+                <h3 className="mb-2 text-sm font-semibold">{isToday ? 'Permission today' : 'Permission that day'}</h3>
                 <PermissionsList items={leave.permissionsToday} nowMinutes={nowMinutes} />
               </div>
             </TabsContent>
@@ -200,17 +245,49 @@ export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab:
   );
 }
 
+/** Pick the day to look at: back and forward a day, a date box, and a way back to today. Never a future day. */
+export function DayPicker(props: { today: string | null; value: string; onChange(date: string): void }) {
+  const { today, value, onChange } = props;
+  const atToday = today !== null && value === today;
+  return (
+    <div className="flex items-center gap-1" data-testid="day-picker">
+      <Button type="button" variant="outline" size="icon" className="h-8 w-8" aria-label="Previous day" disabled={!value} onClick={() => onChange(stepDate(value, -1))}><ChevronLeft className="h-4 w-4" /></Button>
+      <input
+        type="date" aria-label="Day to show" value={value} max={today ?? undefined}
+        onChange={e => { if (e.target.value && (!today || e.target.value <= today)) onChange(e.target.value); }}
+        className="h-8 rounded-md border bg-background px-2 text-sm text-foreground"
+      />
+      <Button type="button" variant="outline" size="icon" className="h-8 w-8" aria-label="Next day" disabled={!value || atToday} onClick={() => onChange(stepDate(value, 1))}><ChevronRight className="h-4 w-4" /></Button>
+      <Button type="button" variant={atToday ? 'secondary' : 'outline'} size="sm" disabled={atToday || today === null} onClick={() => today && onChange(today)}>Today</Button>
+    </div>
+  );
+}
+
+/** How often the open dashboard refreshes today's numbers. Every refresh is about a dozen database queries, so not too often. */
+export const POLL_MS = 15_000;
+
 export default function AttendanceDashboardPage() {
   const me = useMe();
   const [tab, setTab] = useState<Tab>('feed');
+  // null means today. A picked day is looked at, not watched: no live updates.
+  const [date, setDate] = useState<string | null>(null);
   const dash = useQuery({
-    queryKey: keys.dashboard,
-    queryFn: () => adminGet<Dashboard>('/dashboard'),
-    enabled: me.isSuccess,
-    refetchInterval: 7_000,
+    queryKey: keys.dashboardDay(date),
+    queryFn: () => adminGet<Dashboard>(date ? `/dashboard?date=${date}` : '/dashboard'),
+    // Not held back by the access check: both start together, and an access problem shows below.
+    refetchInterval: date === null ? POLL_MS : false,
     refetchIntervalInBackground: false,   // no polling while the tab is hidden
     retry: false,
   });
+
+  // The background housekeeping (retries, missing check-outs, summaries) is its own call, so the numbers never wait for it.
+  useEffect(() => {
+    if (date !== null) return undefined;
+    const tick = () => { if (typeof document === 'undefined' || !document.hidden) void adminPost('/dashboard/tick', {}).catch(() => undefined); };
+    tick();
+    const timer = setInterval(tick, 60_000);
+    return () => clearInterval(timer);
+  }, [date]);
 
   // Highlight new arrivals for a few seconds, and announce them for screen readers.
   const previous = useRef<FeedEvent[] | undefined>(undefined);
@@ -229,19 +306,20 @@ export default function AttendanceDashboardPage() {
     return () => clearTimeout(timer);
   }, [dash.data]);
 
-  if (me.isLoading) return <div className="space-y-6"><Skeleton className="h-10 w-64" /><Skeleton className="h-40 w-full" /></div>;
   if (me.isError) return <AccessMessage error={me.error} />;
+  if (dash.isError && dash.error instanceof ApiError && (dash.error.status === 403 || dash.error.status === 404)) return <AccessMessage error={dash.error} />;
 
   return (
     <div className="space-y-6" data-testid="page-attendance-dashboard">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Attendance today</h1>
+          <h1 className="text-3xl font-bold tracking-tight">{date === null ? 'Attendance today' : 'Attendance on a past day'}</h1>
           <p className="mt-1 text-muted-foreground">
-            {dash.data ? formatDay(dash.data.workDate) : 'Loading…'} · updates automatically every few seconds
+            {dash.data ? formatDay(dash.data.viewDate) : 'Loading…'}{date === null ? ' · updates automatically every few seconds' : ''}
           </p>
         </div>
-        <div className="flex items-center gap-3 text-sm text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <DayPicker today={dash.data?.workDate ?? null} value={date ?? dash.data?.workDate ?? ''} onChange={d => setDate(dash.data && d === dash.data.workDate ? null : d)} />
           {dash.dataUpdatedAt > 0 && <span>Updated {formatTime(new Date(dash.dataUpdatedAt).toISOString())}</span>}
           <Button variant="outline" size="sm" onClick={() => void dash.refetch()} disabled={dash.isFetching}>
             <RefreshCw className={cn('mr-2 h-4 w-4', dash.isFetching && 'animate-spin')} />Refresh
@@ -261,7 +339,7 @@ export default function AttendanceDashboardPage() {
       {dash.isLoading ? (
         <div className="space-y-4"><Skeleton className="h-24 w-full" /><Skeleton className="h-64 w-full" /></div>
       ) : dash.data ? (
-        <DashboardView data={dash.data} fresh={fresh} tab={tab} onTab={setTab} />
+        <DashboardView data={dash.data} fresh={fresh} tab={tab} onTab={setTab} onPickDate={d => { setDate(dash.data && d === dash.data.workDate ? null : d); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
       ) : null}
       {dash.data && dash.data.alertMode !== 'individual' && (
         <AlertModeNote mode={dash.data.alertMode} />

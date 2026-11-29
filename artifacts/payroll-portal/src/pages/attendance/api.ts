@@ -107,8 +107,18 @@ export interface AlertProblem {
   lastError: string | null; attempts: number; createdAt: string;
 }
 
+export interface MonthDay {
+  date: string; weekday: number; expected: number; present: number; late: number; unmarked: number; onLeave: number;
+  notice: DayNotice | null;
+}
+export interface MonthView { today: string; month: string; from: string; to: string; days: MonthDay[] }
+
 export interface Dashboard {
-  workDate: string; serverTime: string; summary: DaySummary; campuses: CampusSummary[];
+  /** Today in India. */
+  workDate: string;
+  /** The day the numbers are for: today, or a past day that was picked. */
+  viewDate: string; isToday: boolean;
+  serverTime: string; summary: DaySummary; campuses: CampusSummary[];
   feed: FeedEvent[]; alertProblems: AlertProblem[]; warnings: string[]; alertMode: string;
   leave: LeaveDashboard;
 }

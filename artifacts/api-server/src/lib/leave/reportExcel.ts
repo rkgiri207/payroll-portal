@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import type { AttendanceRegister, RegisterCell } from '../attendance/dayViews';
 import type { MonthlyReport, OnLeaveReport, RegisterReport } from './reportStore';
 
 /**
@@ -79,8 +80,7 @@ export function onLeaveTable(r: OnLeaveReport): Table {
   };
 }
 
-/** The finished .xlsx file as bytes. */
-export function tableToXlsx(table: Table, sheetName: string): Buffer {
+function tableToSheet(table: Table): XLSX.WorkSheet {
   const width = table.columns.length;
   const text = (v: Cell): Cell => (typeof v === 'string' ? safeText(v) : v);
   const aoa: Cell[][] = [
@@ -102,11 +102,73 @@ export function tableToXlsx(table: Table, sheetName: string): Buffer {
     });
   }
   sheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: Math.max(width - 1, 0) } }];
+  return sheet;
+}
+
+/** The finished .xlsx file as bytes. */
+export function tableToXlsx(table: Table, sheetName: string): Buffer {
+  return tablesToXlsx([{ name: sheetName, table }]);
+}
+
+/** One workbook with several sheets, one per table. */
+export function tablesToXlsx(sheets: { name: string; table: Table }[]): Buffer {
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, sheet, sheetName.slice(0, 31));
+  for (const s of sheets) XLSX.utils.book_append_sheet(workbook, tableToSheet(s.table), s.name.slice(0, 31));
   return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
 }
 
 /** A file name that is safe everywhere: letters, digits, dot, dash. */
 export const fileSafe = (name: string): string =>
   name.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/\.{2,}/g, '.').replace(/^[-.]+|[-.]+$/g, '');
+
+// ── Daily attendance register ────────────────────────────────────────────────
+
+const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const STATUS_TEXT: Record<string, string> = { P: 'On time', L: 'Late', V: 'Leave', N: 'No check-in', O: 'Off' };
+
+/** The letter shown in a day's box: P, L, V, O or N, with a half-day mark when part of the day is leave. */
+export const cellCode = (c: RegisterCell): string => (c.status === null ? '' : `${c.status}${c.halfLeave ? '\u00bd' : ''}`);
+
+const LEGEND = 'P = checked in on time, L = checked in late, V = on approved leave all day, N = expected but no check-in (not an absence: someone decides what it means), O = not a working day for that employee, a trailing \u00bd = half a day of approved leave. Blank = the day has not happened yet (approved leave planned for it still shows as V).';
+
+/** The month grid: one row per employee, one column per day, with totals. */
+export function registerGridTable(r: AttendanceRegister): Table {
+  const dayColumns: Column[] = r.days.map(d => ({ header: `${d.day} ${WEEKDAY_SHORT[d.weekday]}`, width: 6, kind: 'text' as Kind }));
+  const columns: Column[] = [
+    { header: 'Employee code', width: 14, kind: 'text' }, { header: 'Employee', width: 28, kind: 'text' }, { header: 'Campus', width: 20, kind: 'text' },
+    ...dayColumns,
+    { header: 'Days present', width: 12, kind: 'int' }, { header: 'Late days', width: 10, kind: 'int' }, { header: 'Leave days', width: 11, kind: 'days' },
+    { header: 'No check-in', width: 12, kind: 'int' }, { header: 'Missing check-out', width: 16, kind: 'int' },
+  ];
+  const sum = (pick: (x: AttendanceRegister['rows'][number]) => number) => Math.round(r.rows.reduce((s, x) => s + pick(x), 0) * 100) / 100;
+  return {
+    title: `Attendance register, ${monthText(r.month)}`,
+    lines: [LEGEND, ...(r.truncated ? ['Only the first rows are listed. Narrow the search to see the rest.'] : [])],
+    columns,
+    rows: r.rows.map(x => [x.employeeCode, x.employeeName + (x.active ? '' : ' (inactive)'), x.campusName ?? '', ...x.cells.map(cellCode),
+      x.totals.present, x.totals.late, x.totals.leaveDays, x.totals.noCheckIn, x.totals.missingCheckOut]),
+    totals: [[`Total (${r.rows.length} employees)`, '', '', ...r.days.map(() => ''), sum(x => x.totals.present), sum(x => x.totals.late), sum(x => x.totals.leaveDays), sum(x => x.totals.noCheckIn), sum(x => x.totals.missingCheckOut)]],
+  };
+}
+
+/** The same month as a list: one row per employee per day that has something to say, with the times. */
+export function registerDetailTable(r: AttendanceRegister): Table {
+  const columns: Column[] = [
+    { header: 'Employee code', width: 14, kind: 'text' }, { header: 'Employee', width: 28, kind: 'text' }, { header: 'Date', width: 13, kind: 'text' }, { header: 'Day', width: 7, kind: 'text' },
+    { header: 'Status', width: 14, kind: 'text' }, { header: 'Check-in (IST)', width: 14, kind: 'text' }, { header: 'Check-out (IST)', width: 15, kind: 'text' },
+    { header: 'Late by (minutes)', width: 16, kind: 'int' }, { header: 'Half-day leave', width: 14, kind: 'text' },
+  ];
+  const rows: Cell[][] = [];
+  for (const emp of r.rows) {
+    emp.cells.forEach((c, i) => {
+      if (c.status === null || c.status === 'O') return;
+      const d = r.days[i];
+      rows.push([emp.employeeCode, emp.employeeName, dateText(d.date), WEEKDAY_SHORT[d.weekday], STATUS_TEXT[c.status], c.inTime ?? '', c.outTime ?? '', c.lateMinutes, c.halfLeave ? 'Yes' : '']);
+    });
+  }
+  return {
+    title: `Attendance details, ${monthText(r.month)}`,
+    lines: ['Times are India time. Days off and days that have not happened yet are left out.'],
+    columns, rows, totals: [],
+  };
+}

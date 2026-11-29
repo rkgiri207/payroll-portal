@@ -33,6 +33,14 @@ export const ON_FULL_LEAVE = `exists (
     select 1 from leave_request_days d join leave_requests r on r.id = d.request_id
      where d.employee_id = a.employee_id and d.leave_date = $1::date and d.fraction = 1 and r.status = 'APPROVED')`;
 
+/**
+ * The same definition for MANY days in one query: the fragments above are written for one date ($1) and
+ * weekday ($2); here the date and weekday are replaced by columns of a generated list of days, so a whole
+ * month is answered at once and can never differ from the one-day version.
+ */
+export const forDays = (sql: string, dateColumn: string, weekdayColumn: string): string =>
+  sql.split('$1::date').join(dateColumn).split('$2::smallint').join(weekdayColumn);
+
 /** Active, applicable, assigned, and the day is a working day at their campus. Leave is not considered here. */
 export const EXPECTED_BASE = `
   ae.attendance_applicable and e.status = 'ACTIVE'

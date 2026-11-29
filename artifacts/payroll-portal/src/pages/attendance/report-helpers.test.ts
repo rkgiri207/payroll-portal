@@ -38,3 +38,18 @@ test('wording', () => {
   assert.equal(rowsText(1), '1 row');
   assert.equal(rowsText(12), '12 rows');
 });
+
+import { cellText, cellTitle } from './report-helpers';
+
+test('a box shows its letter, a dot for a day off, and a half mark for half-day leave', () => {
+  const c = { status: null, inTime: null, outTime: null, lateMinutes: null, halfLeave: false } as const;
+  assert.equal(cellText({ ...c, status: 'P' }), 'P');
+  assert.equal(cellText({ ...c, status: 'L' }), 'L');
+  assert.equal(cellText({ ...c, status: 'O' }), '\u00b7');
+  assert.equal(cellText({ ...c, status: 'P', halfLeave: true }), 'P\u00bd');
+  assert.equal(cellText(c), '');
+  const day = { date: '2026-09-02', day: 2, weekday: 3, notice: null, future: false };
+  assert.equal(cellTitle({ ...c, status: 'L', inTime: '09:25', lateMinutes: 15 }, day), 'Wed 02: Checked in late, 15 minutes late, in 09:25, no check-out');
+  assert.equal(cellTitle({ ...c, status: 'N' }, day), 'Wed 02: Expected, no check-in');
+  assert.equal(cellTitle(c, { ...day, future: true }), 'Wed 02: still to come');
+});

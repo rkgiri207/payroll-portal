@@ -3,7 +3,8 @@ import { Link } from 'wouter';
 import { cn } from '@/lib/utils';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import type { LeaveCalendar, OnLeaveItem } from './api';
+import type { LeaveCalendar, MonthView, OnLeaveItem } from './api';
+import { canGoForward, dayCell, monthTotals } from './month-glance';
 import { dayLabel, distinctPeople, monthGrid, monthLabel, peopleByDate, rangeText, shiftMonth, upcomingLeaves, windowMonths } from './leave-calendar';
 import { percentOf, type Segment, type SegmentKey, type Tone } from './dashboard-stats';
 
@@ -205,3 +206,79 @@ export function UpcomingLeavesList(props: { calendar: LeaveCalendar; today: stri
 
 /** The text colour for a tone, for a headline number. */
 export const toneText = (tone: Tone): string => TONE[tone].value;
+
+const CELL_TONE: Record<Tone, string> = {
+  good: 'border-emerald-500/40 bg-emerald-500/10',
+  warn: 'border-amber-500/40 bg-amber-500/15',
+  bad: 'border-red-500/40 bg-red-500/15',
+  info: 'border-sky-500/40 bg-sky-500/10',
+  neutral: 'border-transparent bg-muted/40 text-muted-foreground',
+};
+
+/**
+ * A month of attendance on one card: each day shows its check-in rate, coloured by how many came; days
+ * nobody was expected on say Off (with the holiday name on hover). Click a day to open the dashboard for it.
+ */
+export function MonthGlanceCard(props: {
+  view: MonthView | undefined; loading: boolean; failed: boolean; month: string; today: string;
+  viewDate: string; onMonth(month: string): void; onPick(date: string): void;
+}) {
+  const { view, loading, failed, month, today, viewDate, onMonth, onPick } = props;
+  const byDate = new Map((view?.days ?? []).map(d => [d.date, d]));
+  const totals = monthTotals(view?.days ?? []);
+  return (
+    <div data-testid="month-glance" className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <Button type="button" variant="outline" size="icon" className="h-8 w-8" aria-label="Previous month" onClick={() => onMonth(shiftMonth(month, -1))}><ChevronLeft className="h-4 w-4" /></Button>
+        <p className="text-sm font-semibold" data-testid="glance-month">{monthLabel(month)}</p>
+        <Button type="button" variant="outline" size="icon" className="h-8 w-8" aria-label="Next month" disabled={!canGoForward(month, today)} onClick={() => onMonth(shiftMonth(month, 1))}><ChevronRight className="h-4 w-4" /></Button>
+      </div>
+
+      {failed ? <p className="text-sm text-destructive" role="alert">Could not load this month. Please try again.</p> : null}
+      {loading && !view ? <p className="py-6 text-center text-sm text-muted-foreground">Loading the month…</p> : (
+        <>
+          <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold uppercase text-muted-foreground" aria-hidden="true">
+            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => <span key={d}>{d}</span>)}
+          </div>
+          <div className="grid grid-cols-7 gap-1" role="grid" aria-label={monthLabel(month)}>
+            {monthGrid(month).flat().map((date, i) => {
+              if (date === null) return <span key={`blank-${i}`} />;
+              const day = byDate.get(date);
+              const number = Number(date.slice(8, 10));
+              if (!day) return <div key={date} className="flex h-14 flex-col items-center justify-center rounded-md text-sm text-muted-foreground/50" data-testid="glance-day" aria-label={`${dayLabel(date)}: not yet`}>{number}</div>;
+              const cell = dayCell(day);
+              const selected = date === viewDate;
+              const label = cell.off
+                ? `${dayLabel(date)}: no working day${day.notice ? `, ${day.notice.name}` : ''}`
+                : `${dayLabel(date)}: ${cell.rate === null ? 'nobody expected' : `${cell.rate}% checked in`}, ${day.late} late, ${day.onLeave} on leave`;
+              return (
+                <button
+                  key={date} type="button" data-testid="glance-day" aria-label={label} title={label} aria-pressed={selected} onClick={() => onPick(date)}
+                  className={cn('flex h-14 flex-col items-center justify-center rounded-md border text-sm tabular-nums transition-colors hover:brightness-95',
+                    CELL_TONE[cell.tone], date === today && 'ring-2 ring-primary', selected && 'outline outline-2 outline-offset-1 outline-sky-500')}
+                >
+                  <span className="leading-none">{number}</span>
+                  <span className="mt-1 text-[10px] font-bold leading-none">{cell.off ? 'Off' : cell.rate === null ? '-' : `${cell.rate}%`}</span>
+                </button>
+              );
+            })}
+          </div>
+          <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground" data-testid="glance-legend">
+            <li className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-emerald-500/60" aria-hidden="true" />90% or more checked in</li>
+            <li className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-amber-500/70" aria-hidden="true" />60 to 89%</li>
+            <li className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-red-500/70" aria-hidden="true" />under 60%</li>
+            <li className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-muted-foreground/40" aria-hidden="true" />Off</li>
+          </ul>
+          {view && (
+            <p className="text-sm" data-testid="glance-totals">
+              {totals.averageRate === null
+                ? 'Nobody was expected to check in on any day so far this month.'
+                : <>Over <strong>{totals.workingDays}</strong> working day{totals.workingDays === 1 ? '' : 's'}: <strong>{totals.averageRate}%</strong> of those expected checked in, {totals.lateArrivals} late arrival{totals.lateArrivals === 1 ? '' : 's'}, {totals.leaveDays} person-day{totals.leaveDays === 1 ? '' : 's'} of leave, {totals.noCheckIn} person-day{totals.noCheckIn === 1 ? '' : 's'} with no check-in.</>}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">Click a day to see that day on the dashboard. "No check-in" is never an absence: nobody is marked absent automatically.</p>
+        </>
+      )}
+    </div>
+  );
+}

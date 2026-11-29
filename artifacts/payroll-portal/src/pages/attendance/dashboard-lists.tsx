@@ -89,20 +89,20 @@ export function FeedList(props: { events: FeedEvent[]; fresh?: Set<string>; show
 }
 
 // ── Unmarked ──────────────────────────────────────────────────────────────────
-export function UnmarkedList() {
+export function UnmarkedList({ date = null }: { date?: string | null }) {
   const list = useQuery({
-    queryKey: keys.unmarked,
-    queryFn: () => adminGet<{ workDate: string; unmarked: UnmarkedEmployee[] }>('/unmarked'),
-    refetchInterval: 20_000, refetchIntervalInBackground: false, retry: false,
+    queryKey: date === null ? keys.unmarked : [...keys.unmarked, date],
+    queryFn: () => adminGet<{ workDate: string; unmarked: UnmarkedEmployee[] }>(date ? `/unmarked?date=${date}` : '/unmarked'),
+    refetchInterval: date === null ? 30_000 : false, refetchIntervalInBackground: false, retry: false,
   });
   if (list.isLoading) return <Skeleton className="h-32 w-full" />;
   if (list.isError) return <Alert variant="destructive"><AlertDescription>{errorText(list.error)}</AlertDescription></Alert>;
   const rows = list.data?.unmarked ?? [];
-  if (rows.length === 0) return <Empty>Nobody is unmarked. Everyone expected today has checked in.</Empty>;
+  if (rows.length === 0) return <Empty>{date === null ? 'Nobody is unmarked. Everyone expected today has checked in.' : 'Nobody was unmarked that day. Everyone expected had checked in.'}</Empty>;
   return (
     <>
       <p className="mb-3 text-sm text-muted-foreground">
-        Expected today but no check-in yet. This is not an absence: nobody is ever marked absent automatically.
+        {date === null ? 'Expected today but no check-in yet.' : 'Expected that day but with no check-in.'} This is not an absence: nobody is ever marked absent automatically.
       </p>
       <div className="overflow-x-auto">
         <Table>

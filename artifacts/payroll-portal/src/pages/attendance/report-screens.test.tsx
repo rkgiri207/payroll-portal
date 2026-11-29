@@ -3,8 +3,8 @@ import test from 'node:test';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Me } from './api';
-import LeaveReportsPage, { MonthlyView, OnLeaveView, RegisterView } from './leave-reports';
-import type { MonthlyReport, OnLeaveReport, RegisterReport } from './report-api';
+import LeaveReportsPage, { AttendanceRegisterView, MonthlyView, OnLeaveView, RegisterView } from './leave-reports';
+import type { AttendanceRegister, MonthlyReport, OnLeaveReport, RegisterReport } from './report-api';
 import { leaveKeys } from './leave-api';
 import { policyKeys } from './leave-policy-api';
 import { keys } from './use-attendance';
@@ -81,10 +81,80 @@ test('the on-leave report shows dates, half-days, the days inside the period, an
 
 test('the reports page offers the three reports and says personal reasons are never included', () => {
   const html = render(<LeaveReportsPage />);
-  assert.match(html, /Leave reports/);
+  assert.match(html, /Leave and attendance reports/);
+  assert.match(html, /Attendance register/);
   assert.match(html, /Leave register/);
   assert.match(html, /Monthly summary/);
   assert.match(html, /Who is on leave/);
   assert.match(html, /Personal reasons for leave are never included/);
   assert.match(html, /data-testid="download-excel"/, 'a download button, off until there is something to download');
+});
+
+// ── Daily attendance register ────────────────────────────────────────────────
+const blank = { status: null, inTime: null, outTime: null, lateMinutes: null, halfLeave: false } as const;
+const attendance: AttendanceRegister = {
+  month: '2026-09', from: '2026-09-01', to: '2026-09-30', truncated: false,
+  days: [
+    { date: '2026-09-01', day: 1, weekday: 2, notice: null, future: false },
+    { date: '2026-09-02', day: 2, weekday: 3, notice: null, future: false },
+    { date: '2026-09-03', day: 3, weekday: 4, notice: null, future: false },
+    { date: '2026-09-04', day: 4, weekday: 5, notice: { kind: 'HOLIDAY', name: 'Sri Krishnashtami' }, future: false },
+    { date: '2026-09-05', day: 5, weekday: 6, notice: null, future: false },
+    { date: '2026-09-06', day: 6, weekday: 0, notice: null, future: true },
+  ],
+  rows: [
+    {
+      employeeId: 1, employeeCode: 'T001', employeeName: 'Asha Rao', active: true, campusName: 'Main Campus',
+      cells: [
+        { ...blank, status: 'P', inTime: '09:02', outTime: '16:05' },
+        { ...blank, status: 'L', inTime: '09:25', outTime: null, lateMinutes: 15 },
+        { ...blank, status: 'V' },
+        { ...blank, status: 'O' },
+        { ...blank, status: 'N', halfLeave: true },
+        { ...blank },
+      ],
+      totals: { present: 2, late: 1, leaveDays: 1.5, noCheckIn: 1, missingCheckOut: 1 },
+    },
+    {
+      employeeId: 2, employeeCode: 'T002', employeeName: 'Bala Kumar', active: false, campusName: null,
+      cells: [
+        { ...blank, status: 'P', inTime: '09:00', outTime: '16:00' }, { ...blank, status: 'P', inTime: '08:58', outTime: '16:00' }, { ...blank, status: 'P', inTime: '09:01', outTime: '16:02' },
+        { ...blank, status: 'O' }, { ...blank, status: 'P', inTime: '09:05', outTime: '13:00' }, { ...blank },
+      ],
+      totals: { present: 4, late: 0, leaveDays: 0, noCheckIn: 0, missingCheckOut: 0 },
+    },
+  ],
+};
+
+test('the attendance register shows every employee against every day, with the status letters and totals', () => {
+  const html = render(<AttendanceRegisterView report={attendance} />);
+  assert.equal((html.match(/data-testid="register-employee-row"/g) ?? []).length, 2);
+  assert.equal((html.match(/data-testid="register-cell"/g) ?? []).length, 12, '2 employees x 6 days');
+  const statuses = [...html.matchAll(/data-status="([A-Z]?)"/g)].map(m => m[1]);
+  assert.deepEqual(statuses.slice(0, 6), ['P', 'L', 'V', 'O', 'N', '']);
+  assert.deepEqual(statuses.slice(6), ['P', 'P', 'P', 'O', 'P', '']);
+  assert.match(html, /Asha Rao[\s\S]*?T001[\s\S]*?Main Campus/);
+  assert.match(html, /Bala Kumar[\s\S]*?Inactive/);
+  assert.match(html, /data-testid="register-total"[\s\S]*?Total, 2 rows[\s\S]*?>6<[\s\S]*?>1<[\s\S]*?>1\.5<[\s\S]*?>1<[\s\S]*?>1</);
+});
+
+test('each box says its day, status and times when hovered or read aloud, and there is a legend', () => {
+  const html = render(<AttendanceRegisterView report={attendance} />);
+  assert.match(html, /aria-label="Tue 01: Checked in on time, in 09:02, out 16:05"/);
+  assert.match(html, /aria-label="Wed 02: Checked in late, 15 minutes late, in 09:25, no check-out"/);
+  assert.match(html, /aria-label="Thu 03: On approved leave"/);
+  assert.match(html, /aria-label="Fri 04: Not a working day, Sri Krishnashtami"/);
+  assert.match(html, /aria-label="Sat 05: Expected, no check-in, half a day of approved leave"/);
+  assert.match(html, /aria-label="Sun 06: still to come"/);
+  const legend = html.match(/data-testid="register-legend"[\s\S]*?<\/ul>/)?.[0] ?? '';
+  for (const w of ['Checked in on time', 'Checked in late', 'On approved leave', 'Expected, no check-in', 'Not a working day', 'Half a day of approved leave']) assert.match(legend, new RegExp(w));
+  assert.match(html, /title="04: Sri Krishnashtami"/, 'the holiday column carries its name');
+});
+
+test('the register never calls anyone absent', () => {
+  const html = render(<AttendanceRegisterView report={attendance} />);
+  assert.match(html, /is not an absence/);
+  assert.ok(!/absent/i.test(html.replace(/is not an absence: nobody is marked absent automatically/g, '')), 'no "absent" label');
+  assert.match(render(<AttendanceRegisterView report={{ ...attendance, rows: [] }} />), /Nobody matches these filters in/);
+  assert.match(render(<AttendanceRegisterView report={{ ...attendance, truncated: true }} />), /Only the first rows are listed/);
 });

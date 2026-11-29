@@ -25,6 +25,16 @@ export interface OnLeaveRow {
 }
 export interface OnLeaveReport { from: string; to: string; includePending: boolean; rows: OnLeaveRow[]; truncated: boolean }
 
+export type CellStatus = 'P' | 'L' | 'V' | 'O' | 'N';
+export interface RegisterCell { status: CellStatus | null; inTime: string | null; outTime: string | null; lateMinutes: number | null; halfLeave: boolean }
+export interface AttendanceRegisterRow {
+  employeeId: number; employeeCode: string; employeeName: string; active: boolean; campusName: string | null;
+  cells: RegisterCell[];
+  totals: { present: number; late: number; leaveDays: number; noCheckIn: number; missingCheckOut: number };
+}
+export interface RegisterDay { date: string; day: number; weekday: number; notice: { kind: string; name: string } | null; future: boolean }
+export interface AttendanceRegister { month: string; from: string; to: string; days: RegisterDay[]; rows: AttendanceRegisterRow[]; truncated: boolean }
+
 export type Params = Record<string, string | number | boolean | null | undefined>;
 
 /** "?a=1&b=x" from the filters that have a value; empty filters are left out. */
@@ -37,7 +47,7 @@ export function queryString(params: Params): string {
 
 export const reportKeys = { all: ['leave', 'reports'] as const, one: (name: string, params: Params) => ['leave', 'reports', name, params] as const };
 
-export const useReport = <T,>(name: 'register' | 'monthly' | 'on-leave', params: Params | null) =>
+export const useReport = <T,>(name: 'register' | 'monthly' | 'on-leave' | 'attendance-register', params: Params | null) =>
   useQuery({
     queryKey: reportKeys.one(name, params ?? {}),
     queryFn: () => adminGet<T>(`/leave/reports/${name}${queryString(params ?? {})}`),

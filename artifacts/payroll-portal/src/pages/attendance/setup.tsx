@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ShieldAlert, TestTube2 } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ApiError, type SetupTab } from './api';
 import { CampusesTab } from './campuses-tab';
@@ -53,9 +52,7 @@ export default function AttendanceSetupPage() {
     if (next) setTab(next.tab as Tab);
   }, [status.data]);
 
-  if (me.isLoading) {
-    return <div className="space-y-6"><Skeleton className="h-10 w-64" /><Skeleton className="h-48 w-full" /></div>;
-  }
+  // The tabs start loading at once, side by side with the access check; an access problem replaces the page.
   if (me.isError) return <AccessMessage error={me.error} />;
 
   return (

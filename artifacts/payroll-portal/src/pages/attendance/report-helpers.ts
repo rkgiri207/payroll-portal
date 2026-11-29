@@ -1,7 +1,7 @@
 import { dayMonth } from './dashboard-stats';
 import { monthName } from './holiday-helpers';
 import { shiftMonth } from './leave-calendar';
-import type { OnLeaveRow } from './report-api';
+import type { CellStatus, OnLeaveRow, RegisterCell, RegisterDay } from './report-api';
 
 /** Small rules behind the reports screen. Pure, so they are easy to check. */
 
@@ -43,3 +43,32 @@ export const leaveRangeText = (start: string, end: string): string => (start ===
 
 /** "1 row" / "12 rows". */
 export const rowsText = (n: number): string => `${n} row${n === 1 ? '' : 's'}`;
+
+// ── The daily attendance register ────────────────────────────────────────────
+/** The letter in a day's box: P, L, V, O or N, with a half mark when part of the day is approved leave. */
+export const cellText = (c: RegisterCell): string => (c.status === null ? '' : `${c.status === 'O' ? '\u00b7' : c.status}${c.halfLeave ? '\u00bd' : ''}`);
+
+export const CELL_CLASS: Record<CellStatus, string> = {
+  P: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  L: 'bg-amber-500/25 text-amber-800 dark:text-amber-300',
+  V: 'bg-sky-500/20 text-sky-800 dark:text-sky-300',
+  N: 'bg-red-500/15 text-red-700 dark:text-red-300',
+  O: 'text-muted-foreground/60',
+};
+
+export const STATUS_WORDS: Record<CellStatus, string> = { P: 'Checked in on time', L: 'Checked in late', V: 'On approved leave', N: 'Expected, no check-in', O: 'Not a working day' };
+
+const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** What a box says when you hover over it or use a screen reader: the day, the status and the times. */
+export function cellTitle(c: RegisterCell, d: RegisterDay): string {
+  const head = `${WEEKDAY[d.weekday]} ${d.date.slice(8, 10)}`;
+  if (c.status === null) return `${head}: still to come`;
+  const parts = [STATUS_WORDS[c.status]];
+  if (c.status === 'L' && c.lateMinutes) parts.push(`${c.lateMinutes} minutes late`);
+  if (c.inTime) parts.push(`in ${c.inTime}`);
+  if (c.inTime) parts.push(c.outTime ? `out ${c.outTime}` : 'no check-out');
+  if (c.halfLeave) parts.push('half a day of approved leave');
+  if (c.status === 'O' && d.notice) parts.push(d.notice.name);
+  return `${head}: ${parts.join(', ')}`;
+}

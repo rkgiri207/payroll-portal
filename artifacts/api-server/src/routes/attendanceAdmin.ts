@@ -23,6 +23,9 @@ import { addDays, istParts } from '../lib/attendance/time';
 import { maskPhone, toWhatsAppNumber } from '../lib/attendance/webhookSecurity';
 import { loadWhatsAppConfig } from '../lib/attendance/whatsappSender';
 import leaveAdminRouter from './leaveAdmin';
+import { pickViewDate } from '../lib/attendance/viewDate';
+import { getMonthView, MAX_LOOKBACK_DAYS } from '../lib/attendance/dayViews';
+import { weekdayOf } from '../lib/leave/calendar';
 import { countPendingApprovals, getDayNotice, listOnLeaveToday, leaveCalendar, calendarWindow, listPermissionsToday } from '../lib/leave/leaveDashboard';
 
 /**
@@ -261,26 +264,24 @@ router.get('/employees/:id/profile', handle(async (req, res) => {
 }));
 
 // ── Live dashboard (the screen polls this every few seconds) ──────────────────
-router.get('/dashboard', handle(async (_req, res) => {
+router.get('/dashboard', handle(async (req, res) => {
   const now = new Date();
   const ist = istParts(now);
   const wa = loadWhatsAppConfig();
+  // A past day can be looked at: the numbers, the feed and the lists are then that day's. The counts of
+  // things waiting (reviews, exceptions, approvals, failed alerts) are always as of now.
+  const viewDate = pickViewDate(req.query.date, ist.workDate);
+  const viewWeekday = viewDate === ist.workDate ? ist.weekday : weekdayOf(viewDate);
 
-  // Fallback for when the scheduled function is not running on this deploy: the open dashboard
-  // triggers a throttled sweep (at most once a minute across everyone). Never blocks for long.
-  if (process.env.ATTENDANCE_ENABLED === 'true') {
-    await Promise.race([
-      maybeSweep({ pool: db, wa, env: process.env, now: () => new Date() }, 60).catch(() => null),
-      new Promise(resolve => setTimeout(resolve, 2500)),
-    ]);
-  }
+  // The background housekeeping (retries, missing check-outs, summaries) is NOT done here: the page asks for it
+  // in a separate call (POST /dashboard/tick), so the numbers never wait for it.
 
   const reviewSince = addDays(ist.workDate, -14);
   const [settings, summary, campuses, feed, alertProblems, pendingReview, onLeave, permissionsToday, pending, calendarLeave, notice] = await Promise.all([
-    loadSettings(db), getDaySummary(db, ist.workDate, ist.weekday), getCampusSummaries(db, ist.workDate, ist.weekday),
-    getTodayFeed(db, ist.workDate), listAlertProblems(db), countPendingReview(db, reviewSince),
-    listOnLeaveToday(db, ist.workDate), listPermissionsToday(db, ist.workDate), countPendingApprovals(db),
-    leaveCalendar(db, calendarWindow(ist.workDate).from, calendarWindow(ist.workDate).to), getDayNotice(db, ist.workDate),
+    loadSettings(db), getDaySummary(db, viewDate, viewWeekday), getCampusSummaries(db, viewDate, viewWeekday),
+    getTodayFeed(db, viewDate), listAlertProblems(db), countPendingReview(db, reviewSince),
+    listOnLeaveToday(db, viewDate), listPermissionsToday(db, viewDate), countPendingApprovals(db),
+    leaveCalendar(db, calendarWindow(ist.workDate).from, calendarWindow(ist.workDate).to), getDayNotice(db, viewDate),
   ]);
 
   const warnings: string[] = [];
@@ -289,7 +290,7 @@ router.get('/dashboard', handle(async (_req, res) => {
   if (alertProblems.some(p => p.status === 'FAILED')) warnings.push('Some WhatsApp alerts failed to send. See "Alert problems" below.');
 
   res.json({
-    workDate: ist.workDate, serverTime: now.toISOString(),
+    workDate: ist.workDate, viewDate, isToday: viewDate === ist.workDate, serverTime: now.toISOString(),
     summary: { ...summary, pendingReview }, campuses, feed, alertProblems, warnings,
     alertMode: settings.alertMode,
     // Leave and permission, from decisions only: approved is "on leave"; pending is just a number waiting for the Director.
@@ -297,9 +298,32 @@ router.get('/dashboard', handle(async (_req, res) => {
   });
 }));
 
-router.get('/unmarked', handle(async (_req, res) => {
+/**
+ * Fallback for when the scheduled function is not running on this deploy: an open dashboard asks for a
+ * throttled sweep (at most once a minute across everyone). It is its own call, so the dashboard numbers never wait for it.
+ */
+router.post('/dashboard/tick', handle(async (_req, res) => {
+  if (process.env.ATTENDANCE_ENABLED !== 'true') { res.json({ ok: true, ran: false }); return; }
+  const ran = await Promise.race([
+    maybeSweep({ pool: db, wa: loadWhatsAppConfig(), env: process.env, now: () => new Date() }, 60).then(() => true).catch(() => false),
+    new Promise<boolean>(resolve => setTimeout(() => resolve(false), 8000)),
+  ]);
+  res.json({ ok: true, ran });
+}));
+
+/** Each day of a month: expected, present, late, unmarked and on leave, for the month-at-a-glance view. */
+router.get('/dashboard/month', handle(async (req, res) => {
+  const today = istParts(new Date()).workDate;
+  const month = typeof req.query.month === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(req.query.month) ? req.query.month : today.slice(0, 7);
+  if (month > today.slice(0, 7)) return bad(res, 'That month has not started yet');
+  if (`${month}-28` < addDays(today, -MAX_LOOKBACK_DAYS)) return bad(res, 'That month is too far back');
+  res.json({ today, ...(await getMonthView(db, { month, today })) });
+}));
+
+router.get('/unmarked', handle(async (req, res) => {
   const ist = istParts(new Date());
-  res.json({ workDate: ist.workDate, unmarked: await listUnmarked(db, ist.workDate, ist.weekday) });
+  const viewDate = pickViewDate(req.query.date, ist.workDate);
+  res.json({ workDate: viewDate, unmarked: await listUnmarked(db, viewDate, viewDate === ist.workDate ? ist.weekday : weekdayOf(viewDate)) });
 }));
 
 // ── Exceptions and reviews ────────────────────────────────────────────────────

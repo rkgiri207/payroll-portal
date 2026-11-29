@@ -5,7 +5,8 @@ import { toId } from '../lib/attendance/adminValidation';
 import { writeAudit } from '../lib/attendance/auditStore';
 import { asPoolLike } from '../lib/attendance/db';
 import { istParts } from '../lib/attendance/time';
-import { fileSafe, monthlyTable, onLeaveTable, registerTable, tableToXlsx, type Table } from '../lib/leave/reportExcel';
+import { getAttendanceRegister } from '../lib/attendance/dayViews';
+import { fileSafe, monthlyTable, onLeaveTable, registerDetailTable, registerGridTable, registerTable, tablesToXlsx, tableToXlsx, type Table } from '../lib/leave/reportExcel';
 import { cleanSearch, isMonth, onLeaveParams, type Parsed } from '../lib/leave/reportParams';
 import { getMonthly, getOnLeave, getRegister } from '../lib/leave/reportStore';
 
@@ -44,9 +45,9 @@ function monthlyParams(req: Request): Parsed<{ month: string; search: string | n
   return { ok: true, value: { month: req.query.month, search: cleanSearch(req.query.search) } };
 }
 
-async function sendExcel(req: Request, res: Response, name: string, report: string, table: Table, rows: number): Promise<void> {
+async function sendExcel(req: Request, res: Response, name: string, report: string, table: Table | { name: string; table: Table }[], rows: number): Promise<void> {
   const { userId } = actorOf(res);
-  const file = tableToXlsx(table, report);
+  const file = Array.isArray(table) ? tablesToXlsx(table) : tableToXlsx(table, report);
   await writeAudit(db, { actorType: 'USER', actorUserId: userId, action: 'LEAVE_REPORT_DOWNLOADED', entityType: 'report', entityId: report, newValue: { file: name, rows } });
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
@@ -97,6 +98,27 @@ router.get('/reports/on-leave/download', handle(async (req, res) => {
   if (!p.ok) return bad(res, p.error);
   const report = await getOnLeave(db, p.value);
   await sendExcel(req, res, `${fileSafe(`leave-${report.from}-to-${report.to}`)}.xlsx`, 'On leave', onLeaveTable(report), report.rows.length);
+}));
+
+// ── Daily attendance register: each employee against each day of a month ──
+function registerMonth(req: Request): Parsed<{ month: string; search: string | null }> {
+  if (!isMonth(req.query.month)) return { ok: false, error: 'Choose a month' };
+  if (req.query.month > istParts(new Date()).workDate.slice(0, 7)) return { ok: false, error: 'That month has not started yet' };
+  return { ok: true, value: { month: req.query.month, search: cleanSearch(req.query.search) } };
+}
+
+router.get('/reports/attendance-register', handle(async (req, res) => {
+  const p = registerMonth(req);
+  if (!p.ok) return bad(res, p.error);
+  res.json(await getAttendanceRegister(db, { ...p.value, today: istParts(new Date()).workDate }));
+}));
+
+router.get('/reports/attendance-register/download', handle(async (req, res) => {
+  const p = registerMonth(req);
+  if (!p.ok) return bad(res, p.error);
+  const report = await getAttendanceRegister(db, { ...p.value, today: istParts(new Date()).workDate });
+  await sendExcel(req, res, `${fileSafe(`attendance-register-${report.month}`)}.xlsx`, 'Attendance register',
+    [{ name: 'Register', table: registerGridTable(report) }, { name: 'Details', table: registerDetailTable(report) }], report.rows.length);
 }));
 
 export default router;

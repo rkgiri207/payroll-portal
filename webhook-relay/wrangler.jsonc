@@ -1,0 +1,11 @@
+{
+  // The WhatsApp webhook relay. Deploy from this folder: npx wrangler deploy
+  // The two addresses are set on the Worker in the Cloudflare dashboard (Settings, Variables), not here,
+  // so no address is kept in the project. keep_vars keeps them when this file is deployed again.
+  "name": "school-whatsapp-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "keep_vars": true,
+  "observability": { "enabled": false }
+}

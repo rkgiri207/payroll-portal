@@ -1,0 +1,108 @@
+import type { CalcSettings, DraftLine, ImportRow, LinePatch } from './api';
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+export const monthLabel = (month: number, year: number): string => `${MONTHS[month - 1] ?? month} ${year}`;
+
+/** Rupees with two decimals and Indian digit grouping: 1,23,456.70 */
+export function rupees(value: number): string {
+  return new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+}
+
+/** Days without a pointless ".0": 13, 0.5, 1.5 */
+export const daysText = (value: number): string => String(Math.round(value * 100) / 100);
+
+/** The month before today, which is the month people normally pay. Returns month 1-12 and the year. */
+export function previousMonth(today: Date): { month: number; year: number } {
+  const month = today.getMonth();            // 0-11, so this is already "last month" in 1-12 terms
+  return month === 0 ? { month: 12, year: today.getFullYear() - 1 } : { month, year: today.getFullYear() };
+}
+
+/** The years offered in the month picker: this year and the two before. */
+export const yearChoices = (today: Date): number[] => [today.getFullYear(), today.getFullYear() - 1, today.getFullYear() - 2];
+
+// ── Rules: stored as fractions (0.12), shown and typed as percentages (12) ─────
+export const PERCENT_FIELDS = ['basicPct', 'daPct', 'hraPct', 'otherPct', 'pfEmployeeRate', 'pfEmployerRate', 'esiEmployeeRate', 'esiEmployerRate'] as const;
+
+export function toForm(settings: CalcSettings): Record<keyof CalcSettings, string> {
+  const out = {} as Record<keyof CalcSettings, string>;
+  for (const key of Object.keys(settings) as (keyof CalcSettings)[]) {
+    const value = (PERCENT_FIELDS as readonly string[]).includes(key) ? Math.round(settings[key] * 100 * 10_000) / 10_000 : settings[key];
+    out[key] = String(value);
+  }
+  return out;
+}
+
+/** Turn the typed form back into numbers for the server, or say what is wrong. */
+export function fromForm(form: Record<keyof CalcSettings, string>): { ok: true; value: CalcSettings } | { ok: false; error: string } {
+  const value = {} as CalcSettings;
+  for (const key of Object.keys(form) as (keyof CalcSettings)[]) {
+    const text = form[key].trim();
+    if (text === '' || !Number.isFinite(Number(text))) return { ok: false, error: `${LABELS[key]} must be a number` };
+    value[key] = (PERCENT_FIELDS as readonly string[]).includes(key) ? Math.round(Number(text) * 100) / 10_000 : Number(text);
+  }
+  const split = Math.round((value.basicPct + value.daPct + value.hraPct + value.otherPct) * 10_000);
+  if (split !== 10_000) return { ok: false, error: `Basic, DA, HRA and Other add up to ${split / 100}%. They must add up to 100%.` };
+  return { ok: true, value };
+}
+
+export const LABELS: Record<keyof CalcSettings, string> = {
+  basicPct: 'Basic (% of gross)', daPct: 'DA (% of gross)', hraPct: 'HRA (% of gross)', otherPct: 'Other / travel (% of gross)',
+  standardDays: 'Standard days in a month', pfEmployeeRate: 'Employee PF (%)', pfEmployerRate: 'Employer PF (%)', pfCap: 'PF cap per month (₹)',
+  esiEmployeeRate: 'Employee ESI (%)', esiEmployerRate: 'Employer ESI (%)',
+  ptSlab1Upper: 'No PT up to (₹)', ptSlab2Upper: 'Middle PT slab up to (₹)', ptSlab2Amount: 'PT in the middle slab (₹)', ptAboveAmount: 'PT above the middle slab (₹)',
+  latesPerDeduction: 'Lates that cost pay (0 = no late rule)', lateDeductionDays: 'Days of pay lost for that many lates',
+};
+
+// ── Corrections ────────────────────────────────────────────────────────────────
+export interface EditForm { monthlyGross: string; daysPayable: string; workingDays: string; lopDays: string; otherDeductions: string; pfApplicable: boolean; esiApplicable: boolean; reason: string }
+
+export const editFormOf = (l: DraftLine): EditForm => ({
+  monthlyGross: String(l.monthlyGross), daysPayable: String(l.daysPayable), workingDays: String(l.workingDays), lopDays: String(l.lopDays),
+  otherDeductions: String(l.otherDeductions), pfApplicable: l.pfApplicable, esiApplicable: l.esiApplicable, reason: '',
+});
+
+/** Only what changed is sent. Returns an error text for a value that is not a number. */
+export function patchFromForm(form: EditForm, line: DraftLine): { ok: true; patch: LinePatch } | { ok: false; error: string } {
+  const patch: LinePatch = {};
+  const numbers: ['monthlyGross' | 'daysPayable' | 'workingDays' | 'lopDays' | 'otherDeductions', string][] = [
+    ['monthlyGross', 'Monthly gross'], ['daysPayable', 'Days payable'], ['workingDays', 'Working days'], ['lopDays', 'LOP days'], ['otherDeductions', 'Other deductions'],
+  ];
+  for (const [key, label] of numbers) {
+    const text = String(form[key]).trim();
+    const n = Number(text);
+    if (text === '' || !Number.isFinite(n) || n < 0) return { ok: false, error: `${label} must be a number of 0 or more` };
+    if (n !== line[key]) (patch as Record<string, number>)[key] = n;
+  }
+  if (form.pfApplicable !== line.pfApplicable) patch.pfApplicable = form.pfApplicable;
+  if (form.esiApplicable !== line.esiApplicable) patch.esiApplicable = form.esiApplicable;
+  if (Object.keys(patch).length === 0) return { ok: false, error: 'Nothing was changed' };
+  if (form.reason.trim()) patch.reason = form.reason.trim();
+  return { ok: true, patch };
+}
+
+/** Which fields of a line an admin changed, in plain words. */
+export const EDITED_WORDS: Record<string, string> = {
+  monthlyGross: 'monthly gross', daysPayable: 'days payable', workingDays: 'working days', lopDays: 'LOP days',
+  pfApplicable: 'PF', esiApplicable: 'ESI', otherDeductions: 'other deductions',
+};
+export const editedText = (fields: string[]): string => fields.map(f => EDITED_WORDS[f] ?? f).join(', ');
+
+// ── Import preview ─────────────────────────────────────────────────────────────
+export const IMPORT_STATUS_WORDS: Record<ImportRow['status'], string> = {
+  READY: 'Ready', UNKNOWN_CODE: 'Unknown code', INACTIVE: 'Inactive', BAD_GROSS: 'Bad amount', BAD_FLAG: 'Bad Y/N', DUPLICATE: 'Duplicate',
+};
+
+/** Read a chosen file as base64 text (without the "data:...;base64," prefix). */
+export function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('The file could not be read'));
+    reader.onload = () => {
+      const text = String(reader.result ?? '');
+      const comma = text.indexOf(',');
+      resolve(comma >= 0 ? text.slice(comma + 1) : text);
+    };
+    reader.readAsDataURL(file);
+  });
+}

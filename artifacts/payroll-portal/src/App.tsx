@@ -24,6 +24,7 @@ const PayrollWizardPage = lazy(() => import('@/pages/payroll/index'));
 const PayrollHistoryPage = lazy(() => import('@/pages/payroll/history'));
 const PayrollRunDetailPage = lazy(() => import('@/pages/payroll/run-detail'));
 const PayslipsPage = lazy(() => import('@/pages/payslips/index'));
+const PayrollCalcPage = lazy(() => import('@/pages/payroll-calc/index'));
 const AttendanceSetupPage = lazy(() => import('@/pages/attendance/setup'));
 const AttendanceDashboardPage = lazy(() => import('@/pages/attendance/dashboard'));
 const EmployeeProfilePage = lazy(() => import('@/pages/attendance/employee-profile'));
@@ -77,6 +78,7 @@ function Router() {
             <Route path="/payroll/history" component={PayrollHistoryPage} />
             <Route path="/payroll/runs/:id" component={PayrollRunDetailPage} />
             <Route path="/payslips" component={PayslipsPage} />
+            <Route path="/payroll-calc" component={PayrollCalcPage} />
             <Route path="/attendance/setup" component={AttendanceSetupPage} />
             <Route path="/attendance" component={AttendanceDashboardPage} />
             <Route path="/attendance/employees/:id" component={EmployeeProfilePage} />

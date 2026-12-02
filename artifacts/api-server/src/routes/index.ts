@@ -14,6 +14,7 @@ import payrollWhatsAppRouter from './payrollWhatsApp';
 import attendanceRouter from './attendance';
 import leaveFormRouter from './leaveForm';
 import permissionFormRouter from './permissionForm';
+import payrollCalcRouter from './payrollCalc';
 
 const router = Router();
 
@@ -32,5 +33,6 @@ router.use(payrollWhatsAppRouter);
 router.use(attendanceRouter);
 router.use(leaveFormRouter);
 router.use(permissionFormRouter);
+router.use(payrollCalcRouter);
 
 export default router;

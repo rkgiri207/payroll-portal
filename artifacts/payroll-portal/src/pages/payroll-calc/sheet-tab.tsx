@@ -1,0 +1,327 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckCircle2, Pencil, Play, TriangleAlert, Undo2 } from 'lucide-react';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { useToast } from '@/hooks/use-toast';
+import { calcGet, calcKeys, calcPatch, calcPost, errorText, type DraftLine, type DraftListItem, type DraftView } from './api';
+import { daysText, editedText, editFormOf, monthLabel, patchFromForm, previousMonth, rupees, yearChoices, type EditForm } from './helpers';
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function EditDialog({ line, onClose, onSaved }: { line: DraftLine; onClose(): void; onSaved(view: { line: DraftLine; totals: DraftView['totals'] }): void }) {
+  const { toast } = useToast();
+  const [form, setForm] = useState<EditForm>(editFormOf(line));
+  const [error, setError] = useState<string | null>(null);
+  const set = <K extends keyof EditForm>(key: K, value: EditForm[K]) => setForm(f => ({ ...f, [key]: value }));
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const built = patchFromForm(form, line);
+      if (!built.ok) throw new Error(built.error);
+      return calcPatch<{ line: DraftLine; totals: DraftView['totals'] }>(`/lines/${line.id}`, built.patch);
+    },
+    onSuccess: result => { toast({ title: 'Saved', description: `${line.employeeName}: net pay is now ₹${rupees(result.line.net)}` }); onSaved(result); },
+    onError: e => setError(errorText(e)),
+  });
+
+  const field = (id: string, label: string, key: 'monthlyGross' | 'daysPayable' | 'workingDays' | 'lopDays' | 'otherDeductions', hint?: string) => (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Input id={id} inputMode="decimal" value={form[key]} onChange={e => set(key, e.target.value)} />
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+
+  return (
+    <Dialog open onOpenChange={o => { if (!o) onClose(); }}>
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{line.employeeName}</DialogTitle>
+          <DialogDescription>{line.employeeCode}. Change an input and every amount is worked out again.</DialogDescription>
+        </DialogHeader>
+        <form className="space-y-4" onSubmit={e => { e.preventDefault(); setError(null); save.mutate(); }}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {field('e-gross', 'Monthly gross (₹)', 'monthlyGross')}
+            {field('e-days', 'Days payable', 'daysPayable', 'Out of the standard days')}
+            {field('e-working', 'Working days this month', 'workingDays', 'LOP per day = gross ÷ this')}
+            {field('e-lop', 'LOP days', 'lopDays', `From approved unpaid leave (${daysText(line.leaveLopDays)}) and lates (${line.lateCount} lates = ${daysText(line.lateLopDays)})`)}
+            {field('e-other', 'Other deductions (₹)', 'otherDeductions', 'Advance, recovery and so on')}
+          </div>
+          <div className="flex flex-wrap gap-6">
+            <div className="flex items-center gap-3"><Switch id="e-pf" checked={form.pfApplicable} onCheckedChange={v => set('pfApplicable', v)} /><Label htmlFor="e-pf">PF applies</Label></div>
+            <div className="flex items-center gap-3"><Switch id="e-esi" checked={form.esiApplicable} onCheckedChange={v => set('esiApplicable', v)} /><Label htmlFor="e-esi">ESI applies</Label></div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="e-reason">Reason (optional, kept in the audit log)</Label>
+            <Input id="e-reason" value={form.reason} onChange={e => set('reason', e.target.value)} maxLength={300} />
+          </div>
+          {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save and recalculate'}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function SheetTable({ view, canEdit, onEdit }: { view: DraftView; canEdit: boolean; onEdit(line: DraftLine): void }) {
+  const t = view.totals;
+  const deductions = Math.round((t.lop + t.pfEmployee + t.pfEmployer + t.esiEmployee + t.esiEmployer + t.pt + t.otherDeductions) * 100) / 100;
+  return (
+    <div className="overflow-x-auto" data-testid="payroll-sheet">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead className="sticky left-0 z-10 bg-background">Employee</TableHead>
+            <TableHead className="text-right">Gross</TableHead>
+            <TableHead className="text-right">Days paid</TableHead>
+            <TableHead className="text-right">Working days</TableHead>
+            <TableHead className="text-right">LOP days</TableHead>
+            <TableHead className="text-right">LOP ₹</TableHead>
+            <TableHead className="text-right">PF (emp)</TableHead>
+            <TableHead className="text-right">PF (er)</TableHead>
+            <TableHead className="text-right">ESI (emp)</TableHead>
+            <TableHead className="text-right">ESI (er)</TableHead>
+            <TableHead className="text-right">PT</TableHead>
+            <TableHead className="text-right">Other</TableHead>
+            <TableHead className="text-right">Net pay</TableHead>
+            {canEdit && <TableHead className="w-12" />}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {view.lines.map(l => (
+            <TableRow key={l.id}>
+              <TableCell className="sticky left-0 z-10 bg-background">
+                <div className="font-medium">{l.employeeName}</div>
+                <div className="text-xs text-muted-foreground">
+                  {l.employeeCode}{l.branch ? ` · ${l.branch}` : ''}
+                  {l.warnings.length > 0 && <span title={l.warnings.join('. ')} className="ml-1 inline-flex align-middle text-amber-600"><TriangleAlert className="h-3.5 w-3.5" aria-label="Has a note" /></span>}
+                  {l.editedFields.length > 0 && <Badge variant="outline" className="ml-1" title={`Corrected: ${editedText(l.editedFields)}`}>Edited</Badge>}
+                </div>
+              </TableCell>
+              <TableCell className="text-right tabular-nums">{rupees(l.gross)}</TableCell>
+              <TableCell className="text-right tabular-nums">{daysText(l.daysPayable)}</TableCell>
+              <TableCell className="text-right tabular-nums">{l.workingDays}</TableCell>
+              <TableCell className="text-right tabular-nums" title={`Unpaid leave ${daysText(l.leaveLopDays)} + lates ${daysText(l.lateLopDays)} (${l.lateCount} lates)`}>{daysText(l.lopDays)}</TableCell>
+              <TableCell className="text-right tabular-nums">{rupees(l.lop)}</TableCell>
+              <TableCell className="text-right tabular-nums">{rupees(l.pfEmployee)}</TableCell>
+              <TableCell className="text-right tabular-nums">{rupees(l.pfEmployer)}</TableCell>
+              <TableCell className="text-right tabular-nums">{rupees(l.esiEmployee)}</TableCell>
+              <TableCell className="text-right tabular-nums">{rupees(l.esiEmployer)}</TableCell>
+              <TableCell className="text-right tabular-nums">{rupees(l.pt)}</TableCell>
+              <TableCell className="text-right tabular-nums">{rupees(l.otherDeductions)}</TableCell>
+              <TableCell className={`text-right font-semibold tabular-nums ${l.net < 0 ? 'text-destructive' : ''}`}>{rupees(l.net)}</TableCell>
+              {canEdit && (
+                <TableCell><Button variant="ghost" size="icon" aria-label={`Edit ${l.employeeName}`} onClick={() => onEdit(l)}><Pencil className="h-4 w-4" /></Button></TableCell>
+              )}
+            </TableRow>
+          ))}
+        </TableBody>
+        <TableFooter>
+          <TableRow>
+            <TableCell className="sticky left-0 bg-muted font-semibold">Total ({t.people} people)</TableCell>
+            <TableCell className="text-right tabular-nums">{rupees(t.gross)}</TableCell>
+            <TableCell /><TableCell /><TableCell />
+            <TableCell className="text-right tabular-nums">{rupees(t.lop)}</TableCell>
+            <TableCell className="text-right tabular-nums">{rupees(t.pfEmployee)}</TableCell>
+            <TableCell className="text-right tabular-nums">{rupees(t.pfEmployer)}</TableCell>
+            <TableCell className="text-right tabular-nums">{rupees(t.esiEmployee)}</TableCell>
+            <TableCell className="text-right tabular-nums">{rupees(t.esiEmployer)}</TableCell>
+            <TableCell className="text-right tabular-nums">{rupees(t.pt)}</TableCell>
+            <TableCell className="text-right tabular-nums">{rupees(t.otherDeductions)}</TableCell>
+            <TableCell className="text-right font-semibold tabular-nums" title={`Total deductions ${rupees(deductions)}`}>{rupees(t.net)}</TableCell>
+            {canEdit && <TableCell />}
+          </TableRow>
+        </TableFooter>
+      </Table>
+    </div>
+  );
+}
+
+export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
+  const { toast } = useToast();
+  const client = useQueryClient();
+  const today = new Date();
+  const start = previousMonth(today);
+  const [month, setMonth] = useState(start.month);
+  const [year, setYear] = useState(start.year);
+  const [editing, setEditing] = useState<DraftLine | null>(null);
+  const [confirmReplace, setConfirmReplace] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const drafts = useQuery({ queryKey: calcKeys.drafts, queryFn: async () => (await calcGet<{ drafts: DraftListItem[] }>('/drafts')).drafts, retry: false });
+  const current = useMemo(
+    () => drafts.data?.find(d => d.payMonth === month && d.payYear === year && d.status === 'DRAFT')
+      ?? drafts.data?.find(d => d.payMonth === month && d.payYear === year && d.status === 'FINALISED'),
+    [drafts.data, month, year],
+  );
+  const view = useQuery({
+    queryKey: calcKeys.draft(current?.id ?? 0), enabled: Boolean(current),
+    queryFn: () => calcGet<DraftView>(`/drafts/${current!.id}`), retry: false,
+  });
+  useEffect(() => { setError(null); }, [month, year]);
+
+  const generate = useMutation({
+    mutationFn: () => calcPost<DraftView>('/drafts', { month, year }),
+    onSuccess: result => {
+      client.setQueryData(calcKeys.draft(result.draft.id), result);
+      void client.invalidateQueries({ queryKey: calcKeys.drafts });
+      toast({ title: `${monthLabel(month, year)} payroll calculated`, description: `${result.totals.people} people, net pay ₹${rupees(result.totals.net)}` });
+    },
+    onError: e => setError(errorText(e)),
+  });
+  const discard = useMutation({
+    mutationFn: () => calcPost(`/drafts/${current!.id}/discard`, {}),
+    onSuccess: () => { void client.invalidateQueries({ queryKey: calcKeys.drafts }); toast({ title: 'Draft discarded' }); },
+    onError: e => setError(errorText(e)),
+  });
+
+  const isOpen = view.data?.draft.status === 'DRAFT';
+  const isDirector = role === 'DIRECTOR';
+  const onSaved = (r: { line: DraftLine; totals: DraftView['totals'] }) => {
+    if (current) client.setQueryData<DraftView>(calcKeys.draft(current.id), old => old && { ...old, totals: r.totals, lines: old.lines.map(l => (l.id === r.line.id ? r.line : l)) });
+    setEditing(null);
+  };
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Generate payroll</CardTitle>
+          <CardDescription>
+            Calculates every person&apos;s pay from the salary set-up, approved unpaid leave, lates and the rules. Nothing is paid or sent, and no payslips are made, until a later step.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-end gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="pc-month">Month</Label>
+            <Select value={String(month)} onValueChange={v => setMonth(Number(v))}>
+              <SelectTrigger id="pc-month" className="w-40"><SelectValue /></SelectTrigger>
+              <SelectContent>{MONTH_NAMES.map((n, i) => <SelectItem key={n} value={String(i + 1)}>{n}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="pc-year">Year</Label>
+            <Select value={String(year)} onValueChange={v => setYear(Number(v))}>
+              <SelectTrigger id="pc-year" className="w-28"><SelectValue /></SelectTrigger>
+              <SelectContent>{yearChoices(today).map(y => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          {isDirector && (
+            <Button onClick={() => { setError(null); if (isOpen) setConfirmReplace(true); else generate.mutate(); }}
+              disabled={generate.isPending || view.data?.draft.status === 'FINALISED'} data-testid="generate-payroll">
+              <Play className="mr-2 h-4 w-4" />{generate.isPending ? 'Calculating…' : isOpen ? 'Generate again' : 'Generate payroll'}
+            </Button>
+          )}
+          {isDirector && isOpen && (
+            <Button variant="outline" onClick={() => setConfirmDiscard(true)} disabled={discard.isPending}><Undo2 className="mr-2 h-4 w-4" />Discard draft</Button>
+          )}
+        </CardContent>
+        {!isDirector && <CardContent className="pt-0 text-sm text-muted-foreground">Only the Director can generate a payroll. You can correct the lines of an open draft.</CardContent>}
+      </Card>
+
+      {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
+
+      {current && view.isLoading && <Skeleton className="h-64 w-full" />}
+      {current && view.isError && <Alert variant="destructive"><AlertDescription>{errorText(view.error)}</AlertDescription></Alert>}
+      {!current && !drafts.isLoading && (
+        <p className="py-6 text-center text-sm text-muted-foreground">No payroll has been calculated for {monthLabel(month, year)} yet.</p>
+      )}
+
+      {view.data && (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="payroll-summary">
+            {[
+              ['People paid', String(view.data.totals.people)],
+              ['Total gross', `₹${rupees(view.data.totals.gross)}`],
+              ['Total deductions', `₹${rupees(Math.round((view.data.totals.lop + view.data.totals.pfEmployee + view.data.totals.pfEmployer + view.data.totals.esiEmployee + view.data.totals.esiEmployer + view.data.totals.pt + view.data.totals.otherDeductions) * 100) / 100)}`],
+              ['Net pay', `₹${rupees(view.data.totals.net)}`],
+            ].map(([label, value]) => (
+              <Card key={label}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="text-xl font-semibold tabular-nums">{value}</p></CardContent></Card>
+            ))}
+          </div>
+
+          <Card>
+            <CardHeader className="flex-row items-start justify-between gap-3 space-y-0">
+              <div>
+                <CardTitle className="text-lg">Payroll sheet, {monthLabel(view.data.draft.payMonth, view.data.draft.payYear)}</CardTitle>
+                <CardDescription>
+                  {isOpen ? 'A draft. Check it, correct anything with the pencil, then it is ready for the next steps.' : 'Finalised. It can no longer be changed.'}
+                  {' '}Calculated {view.data.draft.createdAt}.
+                </CardDescription>
+              </div>
+              <Badge variant={isOpen ? 'secondary' : 'default'}>{isOpen ? 'Draft' : 'Finalised'}</Badge>
+            </CardHeader>
+            <CardContent>
+              {view.data.lines.length === 0
+                ? <p className="py-6 text-center text-sm text-muted-foreground">Nobody has a salary set-up yet. Add salaries in the Salary set-up tab, then generate again.</p>
+                : <SheetTable view={view.data} canEdit={isOpen} onEdit={setEditing} />}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle className="text-base">What the system did</CardTitle><CardDescription>Each step of the calculation, in order.</CardDescription></CardHeader>
+            <CardContent>
+              <ol className="space-y-2 text-sm" data-testid="chain-log">
+                {view.data.draft.chainLog.map(s => (
+                  <li key={s.step} className="flex gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" /><span><span className="font-medium">{s.step}. {s.title}.</span> {s.detail}</span></li>
+                ))}
+              </ol>
+            </CardContent>
+          </Card>
+
+          {view.data.draft.skipped.length > 0 && (
+            <Card>
+              <CardHeader><CardTitle className="text-base">Not on this sheet</CardTitle><CardDescription>These people were left out, and why.</CardDescription></CardHeader>
+              <CardContent>
+                <ul className="space-y-1 text-sm">{view.data.draft.skipped.map(s => <li key={s.employeeCode}>{s.employeeName} <span className="text-muted-foreground">({s.employeeCode}): {s.reason}</span></li>)}</ul>
+              </CardContent>
+            </Card>
+          )}
+        </>
+      )}
+
+      {editing && <EditDialog key={editing.id} line={editing} onClose={() => setEditing(null)} onSaved={onSaved} />}
+
+      <AlertDialog open={confirmReplace} onOpenChange={setConfirmReplace}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Generate {monthLabel(month, year)} again?</AlertDialogTitle>
+            <AlertDialogDescription>The current draft, including every correction made to it, is replaced by a fresh calculation. This cannot be undone.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep the draft</AlertDialogCancel>
+            <AlertDialogAction onClick={() => generate.mutate()}>Replace it</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard this draft?</AlertDialogTitle>
+            <AlertDialogDescription>The draft for {monthLabel(month, year)} and its corrections are removed from the list. Nothing else changes.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction onClick={() => discard.mutate()}>Discard</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { calcKeys, type CalcSettings, type DraftLine, type DraftView } from './api';
+import { daysText, editedText, editFormOf, fromForm, monthLabel, patchFromForm, previousMonth, rupees, toForm, yearChoices } from './helpers';
+import PayrollCalcPage from './index';
+import { SheetTable } from './sheet-tab';
+
+(globalThis as { React?: typeof React }).React = React;
+
+const SETTINGS: CalcSettings = {
+  basicPct: 0.5, daPct: 0.1, hraPct: 0.2, otherPct: 0.2, standardDays: 26, pfEmployeeRate: 0.12, pfEmployerRate: 0.12, pfCap: 3000,
+  esiEmployeeRate: 0.0075, esiEmployerRate: 0.0325, ptSlab1Upper: 15000, ptSlab2Upper: 20000, ptSlab2Amount: 150, ptAboveAmount: 200,
+  latesPerDeduction: 3, lateDeductionDays: 0.5,
+};
+
+const line = (over: Partial<DraftLine> = {}): DraftLine => ({
+  id: 1, employeeId: 1, employeeCode: 'S1', employeeName: 'Asha', branch: 'Main', monthlyGross: 20000, daysPayable: 26, workingDays: 22,
+  leaveLopDays: 1, lateCount: 4, lateLopDays: 0.5, lopDays: 1.5, pfApplicable: true, esiApplicable: true, otherDeductions: 0,
+  basic: 10000, da: 2000, hra: 4000, otherEarnings: 4000, gross: 20000, pfEmployee: 1440, pfEmployer: 1440, esiEmployee: 90, esiEmployer: 390,
+  pt: 150, lop: 1363.64, net: 15126.36, editedFields: [], warnings: [], ...over,
+});
+
+const view = (lines: DraftLine[], status = 'DRAFT'): DraftView => ({
+  draft: {
+    id: 5, payMonth: 10, payYear: 2026, status, createdAt: '2026-11-01 10:00', finalisedAt: null, finalisedRunId: null, settings: SETTINGS,
+    chainLog: [{ step: 1, title: 'Read the payroll rules', detail: 'PF capped at 3000.' }, { step: 2, title: 'Find who is paid', detail: '1 active person.' }],
+    skipped: [{ employeeCode: 'S9', employeeName: 'Zed', reason: 'No salary set-up yet' }],
+  },
+  lines,
+  totals: {
+    people: lines.length, monthlyGross: 20000, gross: 20000, pfEmployee: 1440, pfEmployer: 1440, esiEmployee: 90, esiEmployer: 390, pt: 150, lop: 1363.64, otherDeductions: 0, net: 15126.36,
+  },
+});
+
+test('money is shown with two decimals and Indian grouping', () => {
+  assert.equal(rupees(1234567.5), '12,34,567.50');
+  assert.equal(rupees(0), '0.00');
+  assert.equal(rupees(15126.36), '15,126.36');
+  assert.equal(daysText(1.5), '1.5');
+  assert.equal(daysText(13), '13');
+});
+
+test('the default month is last month, including across a year end', () => {
+  assert.deepEqual(previousMonth(new Date(2026, 10, 30)), { month: 10, year: 2026 });
+  assert.deepEqual(previousMonth(new Date(2027, 0, 5)), { month: 12, year: 2026 });
+  assert.deepEqual(previousMonth(new Date(2026, 11, 1)), { month: 11, year: 2026 });
+  assert.deepEqual(yearChoices(new Date(2026, 5, 1)), [2026, 2025, 2024]);
+  assert.equal(monthLabel(10, 2026), 'October 2026');
+});
+
+test('rules are typed as percentages and sent as fractions, without drifting', () => {
+  const form = toForm(SETTINGS);
+  assert.equal(form.pfEmployeeRate, '12');
+  assert.equal(form.esiEmployeeRate, '0.75');
+  assert.equal(form.esiEmployerRate, '3.25');
+  assert.equal(form.pfCap, '3000');
+  const back = fromForm(form);
+  assert.ok(back.ok);
+  if (back.ok) assert.deepEqual(back.value, SETTINGS);
+  assert.ok(fromForm({ ...form, hraPct: '30' }).ok === false, 'a split over 100% is refused');
+  const nonsense = fromForm({ ...form, pfCap: 'lots' });
+  assert.ok(!nonsense.ok && nonsense.error.includes('PF cap'));
+  const empty = fromForm({ ...form, standardDays: '  ' });
+  assert.ok(!empty.ok);
+  const other = fromForm({ ...form, basicPct: '40', daPct: '20' });
+  assert.ok(other.ok && other.value.basicPct === 0.4 && other.value.daPct === 0.2);
+});
+
+test('a correction sends only what changed', () => {
+  const l = line();
+  const form = editFormOf(l);
+  assert.deepEqual(patchFromForm(form, l), { ok: false, error: 'Nothing was changed' });
+  const changed = patchFromForm({ ...form, otherDeductions: '500', lopDays: '2', pfApplicable: false, reason: ' advance ' }, l);
+  assert.ok(changed.ok);
+  if (changed.ok) assert.deepEqual(changed.patch, { otherDeductions: 500, lopDays: 2, pfApplicable: false, reason: 'advance' });
+  const bad = patchFromForm({ ...form, lopDays: 'x' }, l);
+  assert.ok(!bad.ok && bad.error.includes('LOP days'));
+  assert.ok(!patchFromForm({ ...form, monthlyGross: '-5' }, l).ok);
+  assert.equal(editedText(['lopDays', 'pfApplicable', 'other']), 'LOP days, PF, other');
+});
+
+test('the sheet lists every person with their amounts, a total row, and notes', () => {
+  const html = renderToStaticMarkup(
+    <SheetTable view={view([line({ warnings: ['No campus or attendance set-up: working days are an assumption'], editedFields: ['lopDays'] }), line({ id: 2, employeeCode: 'S2', employeeName: 'Bala', net: -50 })])} canEdit onEdit={() => {}} />,
+  );
+  assert.ok(html.includes('Asha') && html.includes('Bala') && html.includes('S1') && html.includes('Main'));
+  assert.ok(html.includes('15,126.36'), 'net pay');
+  assert.ok(html.includes('1,363.64'), 'LOP amount');
+  assert.ok(html.includes('Total (2 people)'));
+  assert.ok(html.includes('working days are an assumption'), 'the note is available');
+  assert.ok(html.includes('Edited') && html.includes('Corrected: LOP days'));
+  assert.ok(html.includes('Unpaid leave 1 + lates 0.5 (4 lates)'), 'the LOP days explain themselves');
+  assert.ok(html.includes('text-destructive'), 'a negative net is highlighted');
+  assert.equal((html.match(/aria-label="Edit /g) ?? []).length, 2, 'every line has an edit button');
+});
+
+test('a finalised sheet has no edit buttons', () => {
+  const html = renderToStaticMarkup(<SheetTable view={view([line()], 'FINALISED')} canEdit={false} onEdit={() => {}} />);
+  assert.ok(!html.includes('aria-label="Edit '));
+});
+
+function page(role: 'DIRECTOR' | 'ADMIN') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(calcKeys.me, { role });
+  client.setQueryData(calcKeys.drafts, []);
+  return renderToStaticMarkup(<QueryClientProvider client={client}><PayrollCalcPage /></QueryClientProvider>);
+}
+
+test('the Director sees the Generate button; an Admin is told only the Director can', () => {
+  const director = page('DIRECTOR');
+  assert.ok(director.includes('data-testid="generate-payroll"') && director.includes('Generate payroll'));
+  assert.ok(director.includes('Payroll sheet') && director.includes('Salary set-up') && director.includes('Rules'));
+  assert.ok(director.includes('nothing is paid until you say so'));
+  const admin = page('ADMIN');
+  assert.ok(!admin.includes('data-testid="generate-payroll"'));
+  assert.ok(admin.includes('Only the Director can generate a payroll'));
+});

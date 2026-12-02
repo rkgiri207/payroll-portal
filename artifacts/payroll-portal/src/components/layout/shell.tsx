@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter"
 import { 
   Building2,
   Banknote,
+  Calculator,
   CalendarDays,
   ChevronDown,
   ClipboardCheck,
@@ -41,6 +42,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { clearSessionDeadline } from "@/lib/session-expiration"
 import { useMe as useAttendanceAccess } from "@/pages/attendance/use-attendance"
+import { useCalcMe } from "@/pages/payroll-calc/api"
 
 type NavLinkItem = { href: string; label: string; icon: typeof FileText }
 type NavGroup = { label: string; icon: typeof FileText; items: NavLinkItem[] }
@@ -53,6 +55,8 @@ const NAV_ITEMS: NavEntry[] = [
   { href: "/payroll/history", label: "Payroll History", icon: History },
   { href: "/payslips", label: "Payslips", icon: FileText },
 ]
+
+const CALC_NAV: NavLinkItem = { href: "/payroll-calc", label: "Payroll Calculator", icon: Calculator }
 
 // Attendance and leave pages are grouped under two menus so the bar always fits on one line.
 const ATTENDANCE_NAV: NavEntry[] = [
@@ -86,7 +90,13 @@ export function LayoutShell({ children }: { children: ReactNode }) {
   const { data: settings } = useGetCompanySettings()
   // The Attendance menu item appears only when the module is switched on and this user has access.
   const attendanceAccess = useAttendanceAccess()
-  const navItems: NavEntry[] = attendanceAccess.data ? [...NAV_ITEMS, ...ATTENDANCE_NAV] : NAV_ITEMS
+  // The Payroll Calculator item appears only for a signed-in Director or Admin.
+  const calcAccess = useCalcMe()
+  const navItems: NavEntry[] = [
+    ...NAV_ITEMS,
+    ...(calcAccess.data ? [CALC_NAV] : []),
+    ...(attendanceAccess.data ? ATTENDANCE_NAV : []),
+  ]
   
   const logout = useLogout({
     mutation: {

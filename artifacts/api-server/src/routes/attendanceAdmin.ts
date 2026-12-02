@@ -12,7 +12,7 @@ import {
   toId, validateAssignment, validateCampus, validateExceptionReview, validateRegistration, validateReview, validateShift,
 } from '../lib/attendance/adminValidation';
 import { writeAudit } from '../lib/attendance/auditStore';
-import { asPoolLike } from '../lib/attendance/db';
+import { AbortTransaction, asPoolLike, withTransaction } from '../lib/attendance/db';
 import { listExceptions, reviewException } from '../lib/attendance/exceptionStore';
 import { getDaySummary } from '../lib/attendance/rosterStore';
 import { createSelfieStorage } from '../lib/attendance/selfieStorage';
@@ -214,15 +214,29 @@ router.put('/employees/:id/registration', handle(async (req, res) => {
   const input = validateRegistration(req.body);
   if (!input.ok) return bad(res, input.error);
   const { userId } = actorOf(res);
-  const saved = await saveRegistration(db, id, input.value, userId);
-  if (!saved.ok) return bad(res, saved.error, saved.error === 'Employee not found' ? 404 : 409);
   const view = (r: { whatsapp: string | null; attendanceApplicable: boolean } | null) =>
     r && { whatsapp: r.whatsapp ? maskPhone(r.whatsapp) : null, attendanceApplicable: r.attendanceApplicable };
-  await writeAudit(db, {
-    actorType: 'USER', actorUserId: userId, action: 'EMPLOYEE_REGISTRATION_UPDATED', entityType: 'employee',
-    entityId: String(id), oldValue: view(saved.value.before), newValue: view(saved.value.after),
+  // One transaction: taking a number from someone who left, saving it, and the audit entries all happen together or not at all.
+  const saved = await withTransaction<Awaited<ReturnType<typeof saveRegistration>>>(db, async q => {
+    const result = await saveRegistration(q, id, input.value, userId);
+    if (!result.ok) throw new AbortTransaction(result);
+    if (result.value.released) {
+      const old = result.value.released;
+      await writeAudit(q, {
+        actorType: 'USER', actorUserId: userId, action: 'EMPLOYEE_WHATSAPP_RELEASED', entityType: 'employee', entityId: String(old.employeeId),
+        oldValue: { whatsapp: maskPhone(old.whatsapp), status: 'INACTIVE' }, newValue: { whatsapp: null, takenByEmployeeId: id },
+        reason: 'The number was taken over by another employee because its holder is inactive',
+      });
+    }
+    await writeAudit(q, {
+      actorType: 'USER', actorUserId: userId, action: 'EMPLOYEE_REGISTRATION_UPDATED', entityType: 'employee',
+      entityId: String(id), oldValue: view(result.value.before), newValue: view(result.value.after),
+    });
+    return result;
   });
-  res.json({ registration: saved.value.after });
+  if (!saved.ok) return bad(res, saved.error, saved.error === 'Employee not found' ? 404 : 409);
+  const released = saved.value.released;
+  res.json({ registration: saved.value.after, released: released && { employeeName: released.employeeName, employeeCode: released.employeeCode } });
 }));
 
 router.get('/employees/:id/assignments', handle(async (req, res) => {

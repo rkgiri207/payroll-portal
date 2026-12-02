@@ -341,3 +341,49 @@ test('the checklist says exactly what is missing, and never reveals secret value
   const live = readEnvFlags({ ...readyEnv, ATTENDANCE_WA_ACCESS_TOKEN: '' }, withDirector);
   assert.match(buildChecklist(counts, withDirector, live).find(i => i.key === 'whatsapp')!.detail, /missing/);
 });
+
+test('registration: a number held by someone who left is taken over, and the change is reported for the audit log', async () => {
+  const input = { whatsapp: '919849136605', attendanceApplicable: true, reportsDuringVacations: null };
+  const db = new FakeDb()
+    .on(/from attendance_employees where employee_id/, { rows: [{ employee_id: 7, whatsapp_e164: null, attendance_applicable: true, reports_during_vacations: false }] })
+    .on(/join employees e on e\.id = ae\.employee_id/, { rows: [{ employee_id: 3, employee_name: 'Old Holder', employee_code: 'S3', status: 'INACTIVE' }] })
+    .on(/update attendance_employees set whatsapp_e164 = null/, { rowCount: 1 })
+    .on(/insert into attendance_employees/, { rowCount: 1 });
+  const saved = await saveRegistration(db, 7, input, 1);
+  assert.ok(saved.ok);
+  if (saved.ok) assert.deepEqual(saved.value.released, { employeeId: 3, employeeName: 'Old Holder', employeeCode: 'S3', whatsapp: '919849136605' });
+  const release = db.where(/update attendance_employees set whatsapp_e164 = null/);
+  assert.equal(release.length, 1);
+  assert.deepEqual(release[0]!.params, [3, 1], 'only the old holder is cleared');
+  const order = db.calls.map(c => c.text).filter(t => /update attendance_employees set whatsapp_e164 = null|insert into attendance_employees/.test(t));
+  assert.ok(/update/.test(order[0]!) && /insert/.test(order[1]!), 'the number is freed before it is saved');
+  const lookup = db.where(/join employees e on e\.id = ae\.employee_id/)[0]!;
+  assert.deepEqual(lookup.params, ['919849136605', 7], 'the look-up ignores the employee being saved');
+  assert.match(lookup.text, /for update of ae/, 'the holder row is locked while the number moves');
+});
+
+test('registration: a number held by an ACTIVE employee is never taken', async () => {
+  const input = { whatsapp: '919849136605', attendanceApplicable: true, reportsDuringVacations: null };
+  const db = new FakeDb()
+    .on(/from attendance_employees where employee_id/, { rows: [] })
+    .on(/join employees e on e\.id = ae\.employee_id/, { rows: [{ employee_id: 3, employee_name: 'Asha', employee_code: 'S3', status: 'ACTIVE' }] });
+  const result = await saveRegistration(db, 7, input, 1);
+  assert.ok(!result.ok);
+  if (!result.ok) {
+    assert.ok(result.error.includes('Asha (S3)') && result.error.includes('active employee'), result.error);
+    assert.ok(!result.error.includes('919849136605'), 'the number itself is not repeated');
+  }
+  assert.equal(db.where(/update attendance_employees|insert into attendance_employees/).length, 0, 'nothing was written');
+});
+
+test('registration: no look-up when clearing a number, and no release when nobody holds it', async () => {
+  const clearing = new FakeDb().on(/from attendance_employees where employee_id/, { rows: [{ employee_id: 7, whatsapp_e164: null, attendance_applicable: false, reports_during_vacations: false }] }).on(/insert into attendance_employees/, { rowCount: 1 });
+  const cleared = await saveRegistration(clearing, 7, { whatsapp: null, attendanceApplicable: false, reportsDuringVacations: null }, 1);
+  assert.ok(cleared.ok && cleared.value.released === null);
+  assert.equal(clearing.where(/join employees e on e\.id = ae\.employee_id/).length, 0);
+
+  const free = new FakeDb().on(/from attendance_employees where employee_id/, { rows: [{ employee_id: 7, whatsapp_e164: '919849136605', attendance_applicable: true, reports_during_vacations: false }] }).on(/insert into attendance_employees/, { rowCount: 1 });
+  const plain = await saveRegistration(free, 7, { whatsapp: '919849136605', attendanceApplicable: true, reportsDuringVacations: null }, 1);
+  assert.ok(plain.ok && plain.value.released === null);
+  assert.equal(free.where(/update attendance_employees set whatsapp_e164 = null/).length, 0);
+});

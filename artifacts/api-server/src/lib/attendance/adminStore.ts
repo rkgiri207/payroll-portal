@@ -204,10 +204,39 @@ export async function getRegistration(q: Queryable, employeeId: number): Promise
 }
 
 /** Create or update an employee's attendance registration (WhatsApp number and on/off switch). */
+/** Someone who no longer works here but still held a WhatsApp number that a current employee now needs. */
+export interface ReleasedHolder { employeeId: number; employeeName: string; employeeCode: string; whatsapp: string }
+
+/**
+ * Register a WhatsApp number. One number can belong to one person. If an INACTIVE employee (someone who left)
+ * still holds the number, it is taken from them so a new or re-joining person can use it; the caller must run
+ * this inside a transaction and write the audit entry for `released`. A number held by an ACTIVE employee is
+ * never taken: that person can still check in, so two people on one number would make check-ins untrustworthy.
+ */
 export async function saveRegistration(
   q: Queryable, employeeId: number, input: RegistrationInput, userId: number,
-): Promise<StoreResult<{ before: Registration | null; after: Registration }>> {
+): Promise<StoreResult<{ before: Registration | null; after: Registration; released: ReleasedHolder | null }>> {
   const before = await getRegistration(q, employeeId);
+  let released: ReleasedHolder | null = null;
+  if (input.whatsapp) {
+    const holder = await q.query<{ employee_id: number; employee_name: string; employee_code: string; status: string }>(
+      `select ae.employee_id, e.employee_name, e.employee_code, e.status::text as status
+         from attendance_employees ae join employees e on e.id = ae.employee_id
+        where ae.whatsapp_e164 = $1::text and ae.employee_id <> $2 for update of ae`,
+      [input.whatsapp, employeeId],
+    );
+    const other = holder.rows[0];
+    if (other && other.status === 'ACTIVE') {
+      return failed(`That WhatsApp number is already registered to ${other.employee_name} (${other.employee_code}), who is an active employee. Clear it on that employee first, or use a different number.`);
+    }
+    if (other) {
+      await q.query(
+        `update attendance_employees set whatsapp_e164 = null, registered_at = null, registered_by = $2, updated_at = now() where employee_id = $1`,
+        [other.employee_id, userId],
+      );
+      released = { employeeId: other.employee_id, employeeName: other.employee_name, employeeCode: other.employee_code, whatsapp: input.whatsapp };
+    }
+  }
   try {
     await q.query(
       `insert into attendance_employees (employee_id, whatsapp_e164, attendance_applicable, registered_at, registered_by, reports_during_vacations)
@@ -229,7 +258,7 @@ export async function saveRegistration(
     throw error;
   }
   const after = await getRegistration(q, employeeId);
-  return after ? okay({ before, after }) : failed('Could not save the registration');
+  return after ? okay({ before, after, released }) : failed('Could not save the registration');
 }
 
 export interface AssignmentView {

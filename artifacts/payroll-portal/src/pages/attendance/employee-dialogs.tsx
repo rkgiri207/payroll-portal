@@ -20,6 +20,10 @@ import { errorText, keys, useRefresh } from './use-attendance';
 
 const NO_CAMPUS = 'none';
 
+/** Said when a number was taken over from someone who left. */
+export const releasedText = (released: { employeeName: string; employeeCode: string } | null | undefined): string | undefined =>
+  released ? `The WhatsApp number was moved from ${released.employeeName} (${released.employeeCode}), who is inactive.` : undefined;
+
 function CampusSelect(props: { campuses: Campus[]; value: string; onChange(v: string): void; allowNone?: boolean; id?: string; label: string }) {
   return (
     <Select value={props.value} onValueChange={props.onChange}>
@@ -69,19 +73,22 @@ export function AddEmployeeDialog(props: { campuses: Campus[]; onClose(): void }
         employeeCode: code, employeeName: name, designation: designation || null, branch: branch || null, mobileNumber: mobile || null,
       });
       const problems: string[] = [];
+      let released: string | undefined;
       if (whatsapp.trim() || !applicable) {
-        try { await adminPut(`/employees/${employee.id}/registration`, { whatsapp, attendanceApplicable: applicable }); }
-        catch (e) { problems.push(`WhatsApp number: ${errorText(e)}`); }
+        try {
+          const r = await adminPut<{ released?: { employeeName: string; employeeCode: string } | null }>(`/employees/${employee.id}/registration`, { whatsapp, attendanceApplicable: applicable });
+          released = releasedText(r.released);
+        } catch (e) { problems.push(`WhatsApp number: ${errorText(e)}`); }
       }
       if (campus !== NO_CAMPUS) {
         try { await adminPost(`/employees/${employee.id}/assignments`, { campusId: Number(campus), kind: 'PRIMARY', startDate: todayIst() }); }
         catch (e) { problems.push(`Campus: ${errorText(e)}`); }
       }
-      return { employee, problems };
+      return { employee, problems, released };
     },
-    onSuccess: ({ employee, problems }) => {
+    onSuccess: ({ employee, problems, released }) => {
       refresh(['attendance', 'employees'], keys.campuses);
-      if (problems.length === 0) toast({ title: 'Employee added', description: employee.employeeName });
+      if (problems.length === 0) toast({ title: 'Employee added', description: [employee.employeeName, released].filter(Boolean).join('. ') });
       else toast({ title: 'Employee saved, but setup is incomplete', description: `${problems.join(' · ')}. Open "Set up" on the employee to finish.`, variant: 'destructive' });
       onClose();
     },
@@ -226,8 +233,8 @@ function RegistrationSection({ employee, onSaved }: { employee: EmployeeRow; onS
   const [error, setError] = useState<string | null>(null);
 
   const save = useMutation({
-    mutationFn: () => adminPut(`/employees/${employee.id}/registration`, { whatsapp, attendanceApplicable: applicable, reportsDuringVacations: vacations }),
-    onSuccess: () => { toast({ title: 'Attendance registration saved' }); onSaved(); },
+    mutationFn: () => adminPut<{ released?: { employeeName: string; employeeCode: string } | null }>(`/employees/${employee.id}/registration`, { whatsapp, attendanceApplicable: applicable, reportsDuringVacations: vacations }),
+    onSuccess: r => { toast({ title: 'Attendance registration saved', description: releasedText(r.released) }); onSaved(); },
     onError: e => setError(errorText(e)),
   });
 

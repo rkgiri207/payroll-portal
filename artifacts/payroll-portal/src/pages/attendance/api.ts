@@ -67,6 +67,13 @@ export interface EmployeeRow {
   reportsDuringVacations: boolean; hasRegistration: boolean; primaryCampusId: number | null; primaryCampusName: string | null; activeTemporary: number;
 }
 
+/** A person in the latest payroll run, offered when adding employees. */
+export interface PayrollPerson {
+  employeeCode: string; employeeName: string; designation: string | null; branch: string | null; mobileNumber: string | null;
+  alreadyAdded: boolean; suggestedCampusId: number | null;
+}
+export interface PayrollPeople { run: { id: number; month: number; year: number } | null; people: PayrollPerson[] }
+
 export interface Assignment {
   id: number; employeeId: number; campusId: number; campusName: string; kind: 'PRIMARY' | 'TEMPORARY';
   mode: 'REPLACE' | 'ADDITIONAL'; startDate: string; endDate: string | null; note: string | null;

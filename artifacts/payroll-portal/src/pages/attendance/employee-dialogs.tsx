@@ -13,8 +13,9 @@ import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
 import {
   adminDelete, adminGet, adminPost, adminPut, createEmployee, todayIst, updateEmployee,
-  type Assignment, type Campus, type EmployeeRow,
+  type Assignment, type Campus, type EmployeeRow, type PayrollPerson,
 } from './api';
+import { AddFromPayrollDialog, PayrollPicker } from './payroll-people';
 import { errorText, keys, useRefresh } from './use-attendance';
 
 const NO_CAMPUS = 'none';
@@ -50,6 +51,14 @@ export function AddEmployeeDialog(props: { campuses: Campus[]; onClose(): void }
   const [campus, setCampus] = useState(NO_CAMPUS);
   const [applicable, setApplicable] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [several, setSeveral] = useState(false);
+
+  /** Copy a person from the latest payroll into the form. Everything stays editable. */
+  const pick = (p: PayrollPerson) => {
+    setCode(p.employeeCode); setName(p.employeeName); setDesignation(p.designation ?? ''); setBranch(p.branch ?? '');
+    setMobile(p.mobileNumber ?? ''); setWhatsappTouched(false);
+    setCampus(p.suggestedCampusId !== null ? String(p.suggestedCampusId) : NO_CAMPUS);
+  };
 
   // Until the admin types a different attendance number, it follows the mobile number.
   useEffect(() => { if (!whatsappTouched) setWhatsapp(mobile); }, [mobile, whatsappTouched]);
@@ -87,6 +96,7 @@ export function AddEmployeeDialog(props: { campuses: Campus[]; onClose(): void }
           <DialogDescription>The employee is added to the portal and set up for attendance in one step.</DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={e => { e.preventDefault(); setError(null); save.mutate(); }}>
+          <PayrollPicker onPick={pick} onSeveral={() => setSeveral(true)} />
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-1.5">
               <Label htmlFor="emp-code">Employee code</Label>
@@ -136,6 +146,7 @@ export function AddEmployeeDialog(props: { campuses: Campus[]; onClose(): void }
             <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Add employee'}</Button>
           </DialogFooter>
         </form>
+        {several && <AddFromPayrollDialog campuses={campuses} onClose={() => setSeveral(false)} />}
       </DialogContent>
     </Dialog>
   );

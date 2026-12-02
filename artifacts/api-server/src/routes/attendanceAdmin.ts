@@ -26,6 +26,7 @@ import leaveAdminRouter from './leaveAdmin';
 import { pickViewDate } from '../lib/attendance/viewDate';
 import { getMonthView, MAX_LOOKBACK_DAYS } from '../lib/attendance/dayViews';
 import { getEmployeeMonth } from '../lib/attendance/employeeHistory';
+import { listPayrollPeople } from '../lib/attendance/payrollPeople';
 import { addManualEntry, cancelEvent, validateCancel, validateManualEntry } from '../lib/attendance/manualEntry';
 import { employeeMonthSheets, fileSafe, tablesToXlsx } from '../lib/leave/reportExcel';
 import { weekdayOf } from '../lib/leave/calendar';
@@ -200,6 +201,11 @@ router.get('/employees', handle(async (req, res) => {
     limit, offset: (page - 1) * limit,
   });
   res.json({ employees: result.rows, total: result.total, page, limit });
+}));
+
+// The people in the latest payroll run, for the Add employee screen. Read-only.
+router.get('/payroll-people', handle(async (_req, res) => {
+  res.json(await listPayrollPeople(db));
 }));
 
 router.put('/employees/:id/registration', handle(async (req, res) => {

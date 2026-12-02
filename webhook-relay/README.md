@@ -7,7 +7,7 @@ This small program (a Cloudflare Worker) becomes the address Meta calls and shar
    For receipts nothing differs from today except one extra hop.
 2. Every message or status update is **also copied to the attendance app**, after Meta has been answered,
    with two retries. If the attendance app is down or slow, receipts do not notice.
-3. The Meta "Verify and save" check goes to the receipts function only, so its **existing verify token keeps working**.
+3. The Meta "Verify and save" check: if you set a `VERIFY_TOKEN` of your own on the Worker, the Worker answers it itself, so **nobody needs the old receipts token**. Any other token still goes to the receipts function, so the old one keeps working too.
 
 It has no database, no login and never logs message contents.
 
@@ -18,6 +18,7 @@ It has no database, no login and never logs message contents.
 | `RECEIPTS_URL` | The existing receipts function address (the one in Meta today). |
 | `ATTENDANCE_URL` | The attendance webhook: `https://<your site>/api/attendance/webhook`. |
 | `ATTENDANCE_COPY` | Set to `off` to stop copies. Receipts keep working exactly the same. |
+| `VERIFY_TOKEN` | Optional **secret**: a token of your own for Meta's "Verify and save". Set with `npx wrangler secret put VERIFY_TOKEN`. |
 
 Check it any time at `https://<worker address>/health`. It says what is set, without showing any address.
 
@@ -40,7 +41,7 @@ Use the Meta **test number's** app so no test traffic reaches the real receipts 
 ## Switch the real number (at a quiet time)
 
 1. Set `RECEIPTS_URL` back to the real receipts function and `ATTENDANCE_URL` to the live site.
-2. In Meta (the real number's app) -> WhatsApp -> Configuration, change the callback to the Worker address and type the receipts function's **existing verify token**, then **Verify and save**.
+2. In Meta (the real number's app) -> WhatsApp -> Configuration, change the callback to the Worker address and type the Worker's **own `VERIFY_TOKEN`** (or the receipts function's old token if you have it), then **Verify and save**.
 3. Straight away send a real receipt test and check that the receipts workflow still records it.
 
 ## Rollback (one edit)

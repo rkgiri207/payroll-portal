@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { copyToAttendance, forwardHeaders, handleRequest, MAX_COPY_BYTES, type RelayDeps, type RelayEnv } from './src/index';
+import { copyToAttendance, forwardHeaders, handleRequest, MAX_COPY_BYTES, sameSecret, type RelayDeps, type RelayEnv } from './src/index';
 
 const RECEIPTS = 'https://receipts.example.test/functions/v1/whatsapp-webhook';
 const ATTENDANCE = 'https://school.example.test/api/attendance/webhook';
@@ -215,7 +215,7 @@ test('other paths and methods are refused, and the health page says what is set 
   assert.equal((await handleRequest(post({}, '/webhook'), env, ctx, network({ [RECEIPTS]: () => ok() }).deps)).status, 200, '/webhook is accepted too');
   const health = await handleRequest(new Request('https://relay.example.test/health'), env, ctx, net.deps);
   const body = await health.json() as Record<string, unknown>;
-  assert.deepEqual(body, { ok: true, receiptsConfigured: true, attendanceConfigured: true, copiesOn: true });
+  assert.deepEqual(body, { ok: true, receiptsConfigured: true, attendanceConfigured: true, copiesOn: true, ownVerifyToken: false });
   assert.ok(!JSON.stringify(body).includes('example.test'), 'no addresses are shown');
   const off = await (await handleRequest(new Request('https://relay.example.test/health'), { RECEIPTS_URL: RECEIPTS }, ctx, net.deps)).json() as Record<string, unknown>;
   assert.equal(off.copiesOn, false);

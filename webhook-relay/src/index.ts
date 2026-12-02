@@ -10,19 +10,31 @@
  *      Meta has been answered, retrying a couple of times. If the attendance app is down or slow,
  *      receipts never notice: the copy is a bonus, not part of the answer.
  *
- * The Meta verification handshake (a GET) goes to the receipts function only, so its existing verify
- * token keeps working and no new token is needed.
+ * The Meta verification handshake (a GET): if a VERIFY_TOKEN of our own is set and Meta sends exactly that
+ * token, the relay answers it itself, so nobody needs the receipts function's old token. Any other token
+ * goes to the receipts function as before, so its existing token keeps working too.
  *
  * Settings (plain text variables on the Worker, none of them secret):
  *   RECEIPTS_URL     the existing receipts function address
  *   ATTENDANCE_URL   the attendance app's webhook address (https://.../api/attendance/webhook)
  *   ATTENDANCE_COPY  set to "off" to stop sending copies (receipts keep working exactly the same)
+ *   VERIFY_TOKEN     optional secret: a token of your own for Meta's "Verify and save" check
  */
 
 export interface RelayEnv {
   RECEIPTS_URL?: string;
   ATTENDANCE_URL?: string;
   ATTENDANCE_COPY?: string;
+  VERIFY_TOKEN?: string;
+}
+
+/** Compare two secrets without stopping at the first difference. */
+export function sameSecret(a: string, b: string): boolean {
+  const x = new TextEncoder().encode(a);
+  const y = new TextEncoder().encode(b);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i += 1) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
 }
 
 export interface RelayContext { waitUntil(promise: Promise<unknown>): void }
@@ -92,6 +104,7 @@ export async function handleRequest(
       receiptsConfigured: validUrl(env.RECEIPTS_URL),
       attendanceConfigured: validUrl(env.ATTENDANCE_URL),
       copiesOn: env.ATTENDANCE_COPY !== 'off' && validUrl(env.ATTENDANCE_URL),
+      ownVerifyToken: Boolean(env.VERIFY_TOKEN),
     }, { headers: { 'cache-control': 'no-store' } });
   }
   if (path !== '/' && path !== '/webhook') return text(404, 'Not found');
@@ -101,8 +114,14 @@ export async function handleRequest(
   // an error makes Meta try again later, and nothing is silently dropped.
   if (!validUrl(env.RECEIPTS_URL)) return text(500, 'Relay is not configured');
 
-  // The verification handshake: the receipts function answers, as it always has.
+  // The verification handshake. A token of our own, if set and exactly right, is answered here;
+  // anything else goes to the receipts function, which answers as it always has.
   if (request.method === 'GET') {
+    const challenge = url.searchParams.get('hub.challenge');
+    if (env.VERIFY_TOKEN && url.searchParams.get('hub.mode') === 'subscribe' && challenge !== null
+        && sameSecret(url.searchParams.get('hub.verify_token') ?? '', env.VERIFY_TOKEN)) {
+      return text(200, challenge);
+    }
     try {
       const upstream = await deps.fetch(`${env.RECEIPTS_URL}${url.search}`, {
         method: 'GET', headers: forwardHeaders(request.headers), signal: AbortSignal.timeout(RECEIPTS_TIMEOUT_MS),

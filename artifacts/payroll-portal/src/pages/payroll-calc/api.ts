@@ -76,3 +76,43 @@ export const useCalcMe = () =>
 
 export const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+
+// ── Bank details and the transfer file ─────────────────────────────────────────
+export interface BankRow { employeeId: number; employeeCode: string; employeeName: string; accountLast4: string | null; ifsc: string | null }
+
+export interface BankImportRow {
+  row: number; name: string; accountLast4: string | null; ifsc: string | null; problems: string[];
+  status: 'MATCHED' | 'SUGGESTED' | 'AMBIGUOUS' | 'UNMATCHED' | 'INVALID'; employeeId: number | null; candidates: number[];
+}
+export interface BankImportPreview { rows: BankImportRow[]; employees: { id: number; code: string; name: string; hasBank: boolean }[]; ready: number }
+
+export interface CbxCheck {
+  count: number; total: number;
+  payable: { lineId: number; employeeCode: string; employeeName: string; amount: number; ifsc: string; accountLast4: string }[];
+  missingBank: { employeeCode: string; employeeName: string; amount: number }[];
+  notPayable: { employeeCode: string; employeeName: string; amount: number; reason: string }[];
+}
+
+export const bankKeys = {
+  bank: ['payroll-calc', 'bank'] as const,
+  cbx: (draftId: number) => ['payroll-calc', 'cbx', draftId] as const,
+};
+
+/** Download a file from the calculator API and hand it to the browser. Returns the file's name. */
+export async function calcDownload(path: string, fallbackName: string): Promise<string> {
+  const response = await fetch(`/api/payroll-calc${path}`, { method: 'GET', credentials: 'include' });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => null)) as { error?: unknown } | null;
+    throw new CalcApiError(typeof data?.error === 'string' ? data.error : 'The file could not be created. Please try again.', response.status);
+  }
+  const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await response.blob());
+  try {
+    const link = document.createElement('a');
+    link.href = url; link.download = name;
+    document.body.appendChild(link); link.click(); link.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+  return name;
+}

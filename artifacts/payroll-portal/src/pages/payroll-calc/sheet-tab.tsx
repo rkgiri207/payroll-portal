@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Pencil, Play, TriangleAlert, Undo2 } from 'lucide-react';
+import { CheckCircle2, Download, Pencil, Play, TriangleAlert, Undo2 } from 'lucide-react';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -14,7 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
-import { calcGet, calcKeys, calcPatch, calcPost, errorText, type DraftLine, type DraftListItem, type DraftView } from './api';
+import { bankKeys, calcDownload, calcGet, calcKeys, calcPatch, calcPost, errorText, type CbxCheck, type DraftLine, type DraftListItem, type DraftView } from './api';
 import { daysText, editedText, editFormOf, monthLabel, patchFromForm, previousMonth, rupees, yearChoices, type EditForm } from './helpers';
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -151,6 +151,53 @@ export function SheetTable({ view, canEdit, onEdit }: { view: DraftView; canEdit
   );
 }
 
+/** The bank transfer file for this sheet: who is in it, who is not and why, and the download. Director only. */
+export function CbxCard({ draftId, isDraft }: { draftId: number; isDraft: boolean }) {
+  const { toast } = useToast();
+  const check = useQuery({
+    queryKey: bankKeys.cbx(draftId), retry: false,
+    queryFn: () => calcGet<{ status: string; check: CbxCheck }>(`/drafts/${draftId}/cbx/check`),
+  });
+  const download = useMutation({
+    mutationFn: () => calcDownload(`/drafts/${draftId}/cbx`, 'CBX.txt'),
+    onSuccess: name => toast({ title: 'Bank file ready', description: `${name}. Check it before you upload it to the bank.` }),
+    onError: e => toast({ title: 'Could not create the file', description: errorText(e), variant: 'destructive' }),
+  });
+  const c = check.data?.check;
+
+  return (
+    <Card data-testid="cbx-card">
+      <CardHeader>
+        <CardTitle className="text-base">Bank file (CBX)</CardTitle>
+        <CardDescription>The salary transfer file for the bank, in the same layout you upload today. Nothing is paid by the app: you upload the file yourself.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {check.isLoading && <Skeleton className="h-16 w-full" />}
+        {check.isError && <Alert variant="destructive"><AlertDescription>{errorText(check.error)}</AlertDescription></Alert>}
+        {c && (
+          <>
+            <p><span className="font-semibold">{c.count}</span> {c.count === 1 ? 'person is' : 'people are'} in the file, paying <span className="font-semibold tabular-nums">₹{rupees(c.total)}</span> in all.</p>
+            {c.missingBank.length > 0 && (
+              <Alert><TriangleAlert className="h-4 w-4" /><AlertDescription>
+                <span className="font-medium">No bank details, so left out ({c.missingBank.length}):</span> {c.missingBank.map(m => `${m.employeeName} (${m.employeeCode})`).join(', ')}. Add them in the Bank details tab.
+              </AlertDescription></Alert>
+            )}
+            {c.notPayable.length > 0 && (
+              <Alert><TriangleAlert className="h-4 w-4" /><AlertDescription>
+                <span className="font-medium">Nothing to pay, so left out ({c.notPayable.length}):</span> {c.notPayable.map(m => `${m.employeeName} (${m.reason})`).join(', ')}.
+              </AlertDescription></Alert>
+            )}
+            {isDraft && <p className="text-xs text-muted-foreground">This sheet is still a draft. If you correct a line afterwards, download the file again.</p>}
+            <Button onClick={() => download.mutate()} disabled={c.count === 0 || download.isPending} data-testid="download-cbx">
+              <Download className="mr-2 h-4 w-4" />{download.isPending ? 'Preparing…' : 'Download CBX file'}
+            </Button>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
   const { toast } = useToast();
   const client = useQueryClient();
@@ -193,6 +240,7 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
   const isOpen = view.data?.draft.status === 'DRAFT';
   const isDirector = role === 'DIRECTOR';
   const onSaved = (r: { line: DraftLine; totals: DraftView['totals'] }) => {
+    if (current) void client.invalidateQueries({ queryKey: bankKeys.cbx(current.id) });
     if (current) client.setQueryData<DraftView>(calcKeys.draft(current.id), old => old && { ...old, totals: r.totals, lines: old.lines.map(l => (l.id === r.line.id ? r.line : l)) });
     setEditing(null);
   };
@@ -272,6 +320,8 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
                 : <SheetTable view={view.data} canEdit={isOpen} onEdit={setEditing} />}
             </CardContent>
           </Card>
+
+          {isDirector && <CbxCard draftId={view.data.draft.id} isDraft={isOpen} />}
 
           <Card>
             <CardHeader><CardTitle className="text-base">What the system did</CardTitle><CardDescription>Each step of the calculation, in order.</CardDescription></CardHeader>

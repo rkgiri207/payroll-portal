@@ -8,6 +8,8 @@ import {
   discardDraft, generateDraft, getDraft, listDrafts, listSalary, loadSettings, saveSalary, saveSettings, updateLine,
   validateMonth, validatePatch, validateSalary, validateSettings,
 } from '../lib/payrollCalc/payrollCalcStore';
+import { cbxCheck, cbxFile, commitImport, listBank, previewImport, saveBank, validateBank } from '../lib/payrollCalc/bankStore';
+import { istParts } from '../lib/attendance/time';
 import { commitRows, matchRows, MAX_IMPORT_BYTES, parseSalaryWorkbook } from '../lib/payrollCalc/salaryImport';
 
 /**
@@ -151,6 +153,88 @@ router.patch('/payroll-calc/lines/:id', handle(async (req, res) => {
   const result = await updateLine(db, id, patch.value, patch.reason, actorOf(res).userId);
   if (!result.ok) return bad(res, result.error, result.status);
   res.json({ line: result.line, totals: result.totals });
+}));
+
+// ── Bank details and the salary transfer file (Director only) ──────────────────
+// Account numbers are never returned (only the last four digits), never logged, and the audit log holds masked values.
+router.get('/payroll-calc/bank', directorOnly, handle(async (_req, res) => { res.json({ rows: await listBank(db) }); }));
+
+router.put('/payroll-calc/bank/:employeeId', directorOnly, handle(async (req, res) => {
+  const employeeId = idOf(req.params.employeeId);
+  if (!employeeId) return bad(res, 'Invalid employee');
+  const input = validateBank(req.body);
+  if (!input.ok) return bad(res, input.error);
+  const saved = await withTransaction(db, async q => {
+    const result = await saveBank(q, employeeId, input.account, input.ifsc, actorOf(res).userId);
+    if (result.ok) {
+      await writeAudit(q, {
+        actorType: 'USER', actorUserId: actorOf(res).userId, action: 'PAYROLL_BANK_CHANGED', entityType: 'employee_bank_details', entityId: String(employeeId),
+        oldValue: result.old, newValue: { account: result.accountMasked, ifsc: input.ifsc },
+      });
+    }
+    return result;
+  });
+  if (!saved.ok) return bad(res, saved.error, 404);
+  res.json({ ok: true });
+}));
+
+/** The bank file arrives as base64 text of the file's bytes (a few kilobytes), like the salary workbook. */
+function readTextFile(req: Request, res: Response): string | null {
+  const file = (req.body as { file?: unknown } | undefined)?.file;
+  if (typeof file !== 'string' || file.length === 0) { bad(res, 'Choose the bank file'); return null; }
+  if (file.length > 2_800_000) { bad(res, 'The file is too large'); return null; }
+  return Buffer.from(file, 'base64').toString('utf8');
+}
+
+router.post('/payroll-calc/bank/import/preview', directorOnly, handle(async (req, res) => {
+  const text = readTextFile(req, res);
+  if (text === null) return;
+  const result = await previewImport(db, text);
+  if (!result.ok) return bad(res, result.error);
+  res.json(result.preview);
+}));
+
+router.post('/payroll-calc/bank/import/commit', directorOnly, handle(async (req, res) => {
+  const text = readTextFile(req, res);
+  if (text === null) return;
+  const mapping = (req.body as { mapping?: unknown }).mapping;
+  if (typeof mapping !== 'object' || mapping === null || Array.isArray(mapping)) return bad(res, 'Choose which employee each line belongs to');
+  const result = await withTransaction(db, async q => {
+    const r = await commitImport(q, text, mapping as Record<string, unknown>, actorOf(res).userId);
+    if (r.ok) {
+      await writeAudit(q, {
+        actorType: 'USER', actorUserId: actorOf(res).userId, action: 'PAYROLL_BANK_IMPORTED', entityType: 'employee_bank_details',
+        newValue: { saved: r.saved, skipped: r.skipped, accounts: r.masked },
+      });
+    }
+    return r;
+  });
+  if (!result.ok) return bad(res, result.error);
+  res.json({ saved: result.saved, skipped: result.skipped });
+}));
+
+router.get('/payroll-calc/drafts/:id/cbx/check', directorOnly, handle(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return bad(res, 'Invalid draft');
+  const result = await cbxCheck(db, id);
+  if (!result) return bad(res, 'Draft not found', 404);
+  res.json(result);
+}));
+
+router.get('/payroll-calc/drafts/:id/cbx', directorOnly, handle(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return bad(res, 'Invalid draft');
+  const file = await cbxFile(db, id, istParts(new Date()).workDate);
+  if (!file) return bad(res, 'Draft not found', 404);
+  if (file.count === 0) return bad(res, 'Nobody can be paid yet: add bank details for the people on this sheet first');
+  await writeAudit(db, {
+    actorType: 'USER', actorUserId: actorOf(res).userId, action: 'PAYROLL_CBX_DOWNLOADED', entityType: 'payroll_draft', entityId: String(id),
+    newValue: { people: file.count, leftOut: file.left, total: file.total, draftStatus: file.status },
+  });
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${file.name}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(file.content);
 }));
 
 export default router;

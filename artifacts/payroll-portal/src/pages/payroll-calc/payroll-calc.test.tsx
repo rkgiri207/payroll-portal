@@ -118,3 +118,69 @@ test('the Director sees the Generate button; an Admin is told only the Director 
   assert.ok(!admin.includes('data-testid="generate-payroll"'));
   assert.ok(admin.includes('Only the Director can generate a payroll'));
 });
+
+// ── Bank details and the transfer file ─────────────────────────────────────────
+import { accountProblem, bankMapping, duplicateChoices, ifscProblem, maskedAccount } from './helpers';
+import { bankKeys, type BankRow, type CbxCheck } from './api';
+import { BankTab } from './bank-tab';
+import { CbxCard } from './sheet-tab';
+
+test('bank details are checked on the screen the same way as on the server', () => {
+  assert.equal(accountProblem('5010 0000-009999'), null);
+  assert.equal(accountProblem('000012345678901'), null);
+  assert.ok(accountProblem('1234') !== null && accountProblem('12AB45') !== null && accountProblem('') !== null);
+  assert.equal(ifscProblem(' hdfc0000099 '), null);
+  assert.ok(ifscProblem('HDFC1000099') !== null && ifscProblem('HDFC000009') !== null && ifscProblem('') !== null);
+  assert.equal(maskedAccount('9999'), 'XXXX9999');
+  assert.equal(maskedAccount(null), '—');
+});
+
+test('the import sends a line-to-employee mapping, and catches one person chosen twice', () => {
+  assert.deepEqual(bankMapping({ 1: '5', 2: '', 3: '7' }), { 1: 5, 2: null, 3: 7 });
+  assert.deepEqual(duplicateChoices({ 1: '5', 2: '', 3: '5', 4: '7' }), [5]);
+  assert.deepEqual(duplicateChoices({ 1: '5', 2: '6' }), []);
+});
+
+function withClient(setup: (c: QueryClient) => void, element: React.ReactElement): string {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  setup(client);
+  return renderToStaticMarkup(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
+}
+
+test('the bank tab shows only the last four digits of an account, and who has none', () => {
+  const rows: BankRow[] = [
+    { employeeId: 1, employeeCode: 'S1', employeeName: 'Asha', accountLast4: '9999', ifsc: 'HDFC0000099' },
+    { employeeId: 2, employeeCode: 'S2', employeeName: 'Bala', accountLast4: null, ifsc: null },
+  ];
+  const html = withClient(c => c.setQueryData(bankKeys.bank, rows), <BankTab />);
+  assert.ok(html.includes('XXXX9999') && html.includes('HDFC0000099'));
+  assert.ok(html.includes('Not set'), 'the person without details is marked');
+  assert.ok(html.includes('1 person has no bank details'));
+  assert.ok(html.includes('Import from bank file'));
+  assert.ok(html.includes('aria-label="Edit bank details of Asha"'));
+});
+
+test('only the Director gets the Bank details tab', () => {
+  const director = page('DIRECTOR');
+  const admin = page('ADMIN');
+  assert.ok(director.includes('Bank details'));
+  assert.ok(!admin.includes('Bank details'));
+});
+
+test('the bank file card says who is in the file and who is left out and why', () => {
+  const check: CbxCheck = {
+    count: 2, total: 28532.7,
+    payable: [], missingBank: [{ employeeCode: 'S3', employeeName: 'Chitra', amount: 5000 }],
+    notPayable: [{ employeeCode: 'S4', employeeName: 'Dev', amount: -50, reason: 'Net pay is negative' }],
+  };
+  const html = withClient(c => c.setQueryData(bankKeys.cbx(5), { status: 'DRAFT', check }), <CbxCard draftId={5} isDraft />);
+  assert.ok(html.includes('2</span> people are in the file') && html.includes('28,532.70'));
+  assert.ok(html.includes('Chitra (S3)') && html.includes('No bank details, so left out (1)'));
+  assert.ok(html.includes('Dev (Net pay is negative)'));
+  assert.ok(html.includes('still a draft'));
+  assert.ok(html.includes('data-testid="download-cbx"') && !html.includes('disabled=""'), 'download is available');
+
+  const none = withClient(c => c.setQueryData(bankKeys.cbx(6), { status: 'FINALISED', check: { count: 0, total: 0, payable: [], missingBank: [], notPayable: [] } }), <CbxCard draftId={6} isDraft={false} />);
+  assert.ok(none.includes('0</span> people are in the file') && none.includes('disabled=""'), 'nothing to download yet');
+  assert.ok(!none.includes('still a draft'));
+});

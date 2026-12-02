@@ -106,3 +106,35 @@ export function fileToBase64(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
 }
+
+// ── Bank details ───────────────────────────────────────────────────────────────
+/** 5 to 20 digits; spaces and hyphens are ignored. */
+export const accountProblem = (raw: string): string | null =>
+  /^[0-9]{5,20}$/.test(raw.replace(/[\s-]/g, '')) ? null : 'The account number must be 5 to 20 digits';
+
+/** Four letters, a zero, then six letters or digits. */
+export const ifscProblem = (raw: string): string | null =>
+  /^[A-Z]{4}0[A-Z0-9]{6}$/.test(raw.trim().toUpperCase()) ? null : 'The IFSC code must look like HDFC0000099';
+
+export const maskedAccount = (last4: string | null): string => (last4 ? `XXXX${last4}` : '—');
+
+export const BANK_STATUS_WORDS: Record<'MATCHED' | 'SUGGESTED' | 'AMBIGUOUS' | 'UNMATCHED' | 'INVALID', string> = {
+  MATCHED: 'Matched', SUGGESTED: 'Check this match', AMBIGUOUS: 'Choose one', UNMATCHED: 'Not found', INVALID: 'Problem',
+};
+
+/** The mapping the server needs: line number to employee id, or null for a line to skip. */
+export function bankMapping(choices: Record<number, string>): Record<string, number | null> {
+  const out: Record<string, number | null> = {};
+  for (const [row, value] of Object.entries(choices)) out[row] = value === '' || value === undefined ? null : Number(value);
+  return out;
+}
+
+/** Employees chosen for more than one line, which the server would refuse. */
+export function duplicateChoices(choices: Record<number, string>): number[] {
+  const seen = new Set<string>(); const dup = new Set<number>();
+  for (const value of Object.values(choices)) {
+    if (!value) continue;
+    if (seen.has(value)) dup.add(Number(value)); else seen.add(value);
+  }
+  return [...dup];
+}

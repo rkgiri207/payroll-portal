@@ -3,6 +3,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CalcApiError, errorText, useCalcMe } from './api';
+import { BankTab } from './bank-tab';
 import { RulesTab } from './rules-tab';
 import { SalaryTab } from './salary-tab';
 import { SheetTab } from './sheet-tab';
@@ -34,10 +35,12 @@ export default function PayrollCalcPage() {
         <TabsList>
           <TabsTrigger value="sheet">Payroll sheet</TabsTrigger>
           <TabsTrigger value="salary">Salary set-up</TabsTrigger>
+          {role === 'DIRECTOR' && <TabsTrigger value="bank">Bank details</TabsTrigger>}
           <TabsTrigger value="rules">Rules</TabsTrigger>
         </TabsList>
         <TabsContent value="sheet" className="pt-4"><SheetTab role={role} /></TabsContent>
         <TabsContent value="salary" className="pt-4"><SalaryTab role={role} /></TabsContent>
+        {role === 'DIRECTOR' && <TabsContent value="bank" className="pt-4"><BankTab /></TabsContent>}
         <TabsContent value="rules" className="pt-4"><RulesTab role={role} /></TabsContent>
       </Tabs>
     </div>

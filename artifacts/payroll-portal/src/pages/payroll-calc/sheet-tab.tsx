@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Download, Pencil, Play, TriangleAlert, Undo2 } from 'lucide-react';
+import { CheckCircle2, Download, FileSpreadsheet, Lock, Pencil, Play, TriangleAlert, Undo2 } from 'lucide-react';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -14,7 +14,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
-import { bankKeys, calcDownload, calcGet, calcKeys, calcPatch, calcPost, errorText, type CbxCheck, type DraftLine, type DraftListItem, type DraftView } from './api';
+import { Link } from 'wouter';
+import { bankKeys, calcDownload, calcGet, calcKeys, calcPatch, calcPost, errorText, type CbxCheck, type DraftLine, type DraftListItem, type DraftView, type FinaliseCheck } from './api';
 import { daysText, editedText, editFormOf, monthLabel, patchFromForm, previousMonth, rupees, yearChoices, type EditForm } from './helpers';
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -151,6 +152,55 @@ export function SheetTable({ view, canEdit, onEdit }: { view: DraftView; canEdit
   );
 }
 
+/** What the checks found: who and how much, what would stop the finalising, and what to know first. */
+export function FinaliseSummary({ check: c }: { check: FinaliseCheck }) {
+  return (
+    <div className="space-y-3 text-sm" data-testid="finalise-summary">
+      <p><span className="font-semibold">{c.people}</span> {c.people === 1 ? 'person' : 'people'}, total net pay <span className="font-semibold tabular-nums">₹{rupees(Number(c.totalNet))}</span>.</p>
+      {c.problems.map(p => <Alert key={p} variant="destructive"><TriangleAlert className="h-4 w-4" /><AlertDescription>{p}</AlertDescription></Alert>)}
+      {c.notes.map(n => <Alert key={n}><AlertDescription>{n}</AlertDescription></Alert>)}
+      {!c.canFinalise && <p className="font-medium text-destructive">It cannot be finalised until this is fixed.</p>}
+    </div>
+  );
+}
+
+/** Confirm turning this draft into the month's payroll run. The checks are shown first, and nothing happens until the Director confirms. */
+export function FinaliseDialog({ draftId, label, onClose, onDone }: { draftId: number; label: string; onClose(): void; onDone(runId: number): void }) {
+  const { toast } = useToast();
+  const check = useQuery({ queryKey: ['payroll-calc', 'finalise-check', draftId], retry: false, staleTime: 0, queryFn: () => calcGet<FinaliseCheck>(`/drafts/${draftId}/finalise/check`) });
+  const [error, setError] = useState<string | null>(null);
+  const finalise = useMutation({
+    mutationFn: () => calcPost<{ runId: number; people: number; totalNet: string }>(`/drafts/${draftId}/finalise`, { confirm: true }),
+    onSuccess: r => { toast({ title: `${label} payroll finalised`, description: `${r.people} people. The payroll run is ready for payslips.` }); onDone(r.runId); },
+    onError: e => setError(errorText(e)),
+  });
+  const c = check.data;
+
+  return (
+    <Dialog open onOpenChange={o => { if (!o && !finalise.isPending) onClose(); }}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Finalise {label} payroll?</DialogTitle>
+          <DialogDescription>
+            This creates the {label} payroll run from this sheet, in Payroll History, so payslips can be made and sent as usual. The sheet can no longer be edited, and the month
+            cannot be calculated again. No payslip is made or sent by this step, and nothing is paid.
+          </DialogDescription>
+        </DialogHeader>
+        {check.isLoading && <Skeleton className="h-20 w-full" />}
+        {check.isError && <Alert variant="destructive"><AlertDescription>{errorText(check.error)}</AlertDescription></Alert>}
+        {c && <FinaliseSummary check={c} />}
+        {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={finalise.isPending}>Cancel</Button>
+          <Button type="button" onClick={() => { setError(null); finalise.mutate(); }} disabled={!c?.canFinalise || finalise.isPending} data-testid="confirm-finalise">
+            {finalise.isPending ? 'Finalising…' : 'Finalise payroll'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** The bank transfer file for this sheet: who is in it, who is not and why, and the download. Director only. */
 export function CbxCard({ draftId, isDraft }: { draftId: number; isDraft: boolean }) {
   const { toast } = useToast();
@@ -208,6 +258,7 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
   const [editing, setEditing] = useState<DraftLine | null>(null);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [finalising, setFinalising] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const drafts = useQuery({ queryKey: calcKeys.drafts, queryFn: async () => (await calcGet<{ drafts: DraftListItem[] }>('/drafts')).drafts, retry: false });
@@ -237,6 +288,11 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
     onError: e => setError(errorText(e)),
   });
 
+  const excel = useMutation({
+    mutationFn: () => calcDownload(`/drafts/${current!.id}/excel`, 'Payroll.xlsx'),
+    onSuccess: name => toast({ title: 'Excel file ready', description: name }),
+    onError: e => toast({ title: 'Could not create the file', description: errorText(e), variant: 'destructive' }),
+  });
   const isOpen = view.data?.draft.status === 'DRAFT';
   const isDirector = role === 'DIRECTOR';
   const onSaved = (r: { line: DraftLine; totals: DraftView['totals'] }) => {
@@ -278,6 +334,14 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
           {isDirector && isOpen && (
             <Button variant="outline" onClick={() => setConfirmDiscard(true)} disabled={discard.isPending}><Undo2 className="mr-2 h-4 w-4" />Discard draft</Button>
           )}
+          {view.data && view.data.lines.length > 0 && (
+            <Button variant="outline" onClick={() => excel.mutate()} disabled={excel.isPending} data-testid="download-excel">
+              <FileSpreadsheet className="mr-2 h-4 w-4" />{excel.isPending ? 'Preparing…' : 'Download Excel'}
+            </Button>
+          )}
+          {isDirector && isOpen && view.data && view.data.lines.length > 0 && (
+            <Button variant="secondary" onClick={() => setFinalising(true)} data-testid="finalise-payroll"><Lock className="mr-2 h-4 w-4" />Finalise payroll</Button>
+          )}
         </CardContent>
         {!isDirector && <CardContent className="pt-0 text-sm text-muted-foreground">Only the Director can generate a payroll. You can correct the lines of an open draft.</CardContent>}
       </Card>
@@ -308,8 +372,11 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
               <div>
                 <CardTitle className="text-lg">Payroll sheet, {monthLabel(view.data.draft.payMonth, view.data.draft.payYear)}</CardTitle>
                 <CardDescription>
-                  {isOpen ? 'A draft. Check it, correct anything with the pencil, then it is ready for the next steps.' : 'Finalised. It can no longer be changed.'}
+                  {isOpen ? 'A draft. Check it, correct anything with the pencil, then finalise it to create the payroll run for payslips.' : 'Finalised. It can no longer be changed.'}
                   {' '}Calculated {view.data.draft.createdAt}.
+                  {!isOpen && view.data.draft.finalisedRunId !== null && (
+                    <> <Link href={`/payroll/runs/${view.data.draft.finalisedRunId}`} className="font-medium underline" data-testid="open-run">Open the payroll run</Link> to make and send payslips.</>
+                  )}
                 </CardDescription>
               </div>
               <Badge variant={isOpen ? 'secondary' : 'default'}>{isOpen ? 'Draft' : 'Finalised'}</Badge>
@@ -345,6 +412,14 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
         </>
       )}
 
+      {finalising && current && (
+        <FinaliseDialog draftId={current.id} label={monthLabel(month, year)} onClose={() => setFinalising(false)}
+          onDone={() => {
+            setFinalising(false);
+            void client.invalidateQueries({ queryKey: calcKeys.drafts });
+            void client.invalidateQueries({ queryKey: calcKeys.draft(current.id) });
+          }} />
+      )}
       {editing && <EditDialog key={editing.id} line={editing} onClose={() => setEditing(null)} onSaved={onSaved} />}
 
       <AlertDialog open={confirmReplace} onOpenChange={setConfirmReplace}>

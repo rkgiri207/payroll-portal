@@ -184,3 +184,46 @@ test('the bank file card says who is in the file and who is left out and why', (
   assert.ok(none.includes('0</span> people are in the file') && none.includes('disabled=""'), 'nothing to download yet');
   assert.ok(!none.includes('still a draft'));
 });
+
+// ── Excel download and Finalise ────────────────────────────────────────────────
+import { Router } from 'wouter';
+import { FinaliseSummary, SheetTab } from './sheet-tab';
+import type { FinaliseCheck } from './api';
+
+function sheetFor(role: 'DIRECTOR' | 'ADMIN', status: 'DRAFT' | 'FINALISED', runId: number | null = null) {
+  const m = previousMonth(new Date());
+  const v = view([line()], status);
+  v.draft.payMonth = m.month; v.draft.payYear = m.year; v.draft.finalisedRunId = runId;
+  return withClient(c => {
+    c.setQueryData(calcKeys.drafts, [{ id: 5, payMonth: m.month, payYear: m.year, status, createdAt: '2026-11-01 10:00' }]);
+    c.setQueryData(calcKeys.draft(5), v);
+    c.setQueryData(bankKeys.cbx(5), { status, check: { count: 1, total: 100, payable: [], missingBank: [], notPayable: [] } });
+  }, <Router ssrPath="/"><SheetTab role={role} /></Router>);
+}
+
+test('an open draft offers Excel to everyone, and Finalise only to the Director', () => {
+  const director = sheetFor('DIRECTOR', 'DRAFT');
+  assert.ok(director.includes('data-testid="download-excel"') && director.includes('Download Excel'));
+  assert.ok(director.includes('data-testid="finalise-payroll"') && director.includes('Finalise payroll'));
+  assert.ok(director.includes('data-testid="cbx-card"'));
+  const admin = sheetFor('ADMIN', 'DRAFT');
+  assert.ok(admin.includes('data-testid="download-excel"'), 'an Admin can download the sheet');
+  assert.ok(!admin.includes('data-testid="finalise-payroll"') && !admin.includes('data-testid="cbx-card"'), 'but cannot finalise or see the bank file');
+});
+
+test('a finalised sheet links to its payroll run and can no longer be finalised or edited', () => {
+  const html = sheetFor('DIRECTOR', 'FINALISED', 42);
+  assert.ok(html.includes('data-testid="open-run"') && html.includes('href="/payroll/runs/42"'));
+  assert.ok(!html.includes('data-testid="finalise-payroll"') && !html.includes('aria-label="Edit '));
+  assert.ok(html.includes('Finalised'));
+  assert.ok(html.includes('data-testid="download-excel"'), 'the Excel file is still available');
+});
+
+test('the finalise summary shows what would stop it and what to know first', () => {
+  const render = (check: FinaliseCheck) => renderToStaticMarkup(<FinaliseSummary check={check} />);
+  const clean = render({ canFinalise: true, problems: [], notes: ['1 person has no mobile number, so their payslip cannot be sent on WhatsApp.'], people: 3, totalNet: '28632.70', month: 10, year: 2026 });
+  assert.ok(clean.includes('28,632.70') && clean.includes('no mobile number'));
+  assert.ok(!clean.includes('cannot be finalised until'));
+  const blocked = render({ canFinalise: false, problems: ['A payroll run for October 2026 already exists (status IMPORTED). Finalising never replaces a run.'], notes: [], people: 1, totalNet: '100.00', month: 10, year: 2026 });
+  assert.ok(blocked.includes('already exists') && blocked.includes('1</span> person,') && blocked.includes('It cannot be finalised until this is fixed.'));
+});

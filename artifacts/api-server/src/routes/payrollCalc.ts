@@ -6,8 +6,11 @@ import { writeAudit } from '../lib/attendance/auditStore';
 import { asPoolLike, withTransaction } from '../lib/attendance/db';
 import {
   discardDraft, generateDraft, getDraft, listDrafts, listSalary, loadSettings, saveSalary, saveSettings, updateLine,
-  validateMonth, validatePatch, validateSalary, validateSettings,
+  monthName, validateMonth, validatePatch, validateSalary, validateSettings,
 } from '../lib/payrollCalc/payrollCalcStore';
+import { createAuditLog } from '../lib/audit';
+import { buildDraftWorkbook, fileNameFor } from '../lib/payrollCalc/draftExcel';
+import { finaliseCheck, finaliseDraft } from '../lib/payrollCalc/finalise';
 import { cbxCheck, cbxFile, commitImport, listBank, previewImport, saveBank, validateBank } from '../lib/payrollCalc/bankStore';
 import { istParts } from '../lib/attendance/time';
 import { commitRows, matchRows, MAX_IMPORT_BYTES, parseSalaryWorkbook } from '../lib/payrollCalc/salaryImport';
@@ -153,6 +156,46 @@ router.patch('/payroll-calc/lines/:id', handle(async (req, res) => {
   const result = await updateLine(db, id, patch.value, patch.reason, actorOf(res).userId);
   if (!result.ok) return bad(res, result.error, result.status);
   res.json({ line: result.line, totals: result.totals });
+}));
+
+// ── Excel download and Finalise ───────────────────────────────────────────────
+router.get('/payroll-calc/drafts/:id/excel', handle(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return bad(res, 'Invalid draft');
+  const view = await getDraft(db, id);
+  if (!view) return bad(res, 'Draft not found', 404);
+  const mobiles = await db.query<{ id: number; mobile_number: string | null }>(`select id, mobile_number from employees where id = any($1::int[])`, [view.lines.map(l => l.employeeId)]);
+  const file = buildDraftWorkbook(view, new Map(mobiles.rows.map(m => [m.id, m.mobile_number])));
+  await writeAudit(db, {
+    actorType: 'USER', actorUserId: actorOf(res).userId, action: 'PAYROLL_EXCEL_DOWNLOADED', entityType: 'payroll_draft', entityId: String(id),
+    newValue: { people: view.lines.length, draftStatus: view.draft.status },
+  });
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${fileNameFor(view.draft.payMonth, view.draft.payYear)}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(file);
+}));
+
+router.get('/payroll-calc/drafts/:id/finalise/check', directorOnly, handle(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return bad(res, 'Invalid draft');
+  const check = await finaliseCheck(db, id);
+  if (!check) return bad(res, 'Draft not found', 404);
+  res.json(check);
+}));
+
+router.post('/payroll-calc/drafts/:id/finalise', directorOnly, handle(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return bad(res, 'Invalid draft');
+  if ((req.body as { confirm?: unknown } | undefined)?.confirm !== true) return bad(res, 'Please confirm that you want to finalise this payroll');
+  const result = await finaliseDraft(db, { draftId: id, userId: actorOf(res).userId });
+  if (!result.ok) return bad(res, result.error, result.status);
+  // The same portal audit entry an upload writes, so the run shows up in the existing audit trail.
+  await createAuditLog({
+    action: 'PAYROLL_FINALISED', entityType: 'payroll_run', entityId: result.runId, performedBy: actorOf(res).userId,
+    details: `Payroll run for ${monthName(result.month, result.year)} created from the payroll calculator, ${result.people} employees`,
+  });
+  res.status(201).json({ runId: result.runId, people: result.people, totalNet: result.totals.totalNet });
 }));
 
 // ── Bank details and the salary transfer file (Director only) ──────────────────

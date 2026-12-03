@@ -1,0 +1,161 @@
+import { writeAudit } from '../attendance/auditStore';
+import { withTransaction, AbortTransaction, type PoolLike, type Queryable } from '../attendance/db';
+import { validateIndianMobile } from '../mobileValidator';
+import { round2 } from './payrollCalc';
+import { monthName, type DraftLine } from './payrollCalcStore';
+
+/**
+ * Finalise: turn an open draft into an ordinary payroll run, in exactly the shape an Excel upload produces,
+ * so Payroll History, payslips and WhatsApp sending work on it unchanged. This file only INSERTS a new run and
+ * its records (and marks the draft finalised). It never reads or edits payslip code and never touches an existing run.
+ *
+ * The fourth earning is stored as "Travel Allowance" in additional_components, which is what the upload does with
+ * that column of the school's workbook; the payslip then shows it directly after HRA.
+ */
+
+export const TRAVEL_LABEL = 'Travel Allowance';
+
+const money = (n: number): string => round2(n).toFixed(2);
+
+/** The values of one payroll record, as the database stores them. */
+export interface RecordValues {
+  employeeCode: string; employeeName: string; mobileNumber: string | null; email: string | null; designation: string | null; branch: string | null;
+  joiningDate: string | null;
+  basic: string; da: string; hra: string; otherEarnings: string | null; grossSalary: string;
+  pfEmployee: string; pfEmployer: string; esiEmployee: string; esiEmployer: string; pt: string; lop: string; otherDeductions: string; netSalary: string;
+  additionalComponents: Record<string, string>;
+}
+
+export interface EmployeeFacts { designation: string | null; email: string | null; mobile: string | null; joiningDate: string | null }
+
+export function recordFromLine(l: DraftLine, e: EmployeeFacts): RecordValues {
+  const mobile = validateIndianMobile(e.mobile ?? '');
+  return {
+    employeeCode: l.employeeCode, employeeName: l.employeeName, mobileNumber: mobile.valid ? mobile.normalized : null,
+    email: e.email?.trim() || null, designation: e.designation?.trim() || null, branch: l.branch, joiningDate: e.joiningDate,
+    basic: money(l.basic), da: money(l.da), hra: money(l.hra), otherEarnings: null, grossSalary: money(l.gross),
+    pfEmployee: money(l.pfEmployee), pfEmployer: money(l.pfEmployer), esiEmployee: money(l.esiEmployee), esiEmployer: money(l.esiEmployer),
+    pt: money(l.pt), lop: money(l.lop), otherDeductions: money(l.otherDeductions), netSalary: money(l.net),
+    additionalComponents: { [TRAVEL_LABEL]: money(l.otherEarnings) },
+  };
+}
+
+/** The run's totals, worked out the way an upload does: deductions are PF, ESI, PT, LOP and other deductions. */
+export function runTotals(lines: DraftLine[]): { totalGross: string; totalDeductions: string; totalNet: string } {
+  let gross = 0; let deductions = 0; let net = 0;
+  for (const l of lines) {
+    gross += l.gross; net += l.net;
+    deductions += l.pfEmployee + l.pfEmployer + l.esiEmployee + l.esiEmployer + l.pt + l.lop + l.otherDeductions;
+  }
+  return { totalGross: money(gross), totalDeductions: money(deductions), totalNet: money(net) };
+}
+
+export interface FinaliseCheck {
+  canFinalise: boolean; problems: string[]; notes: string[];
+  people: number; totalNet: string; month: number; year: number;
+}
+
+interface Loaded { draft: { id: number; month: number; year: number; status: string }; lines: DraftLine[] }
+
+async function load(q: Queryable, draftId: number, lock: boolean): Promise<Loaded | null> {
+  const head = await q.query<{ id: number; pay_month: number; pay_year: number; status: string }>(
+    `select id, pay_month, pay_year, status from payroll_drafts where id = $1${lock ? ' for update' : ''}`, [draftId]);
+  const d = head.rows[0];
+  if (!d) return null;
+  const { rows } = await q.query<{
+    id: number; employee_id: number; employee_code: string; employee_name: string; branch: string | null;
+    basic: number; da: number; hra: number; other_earnings: number; gross: number; pf_employee: number; pf_employer: number;
+    esi_employee: number; esi_employer: number; pt: number; lop: number; other_deductions: number; net: number; warnings: string[];
+  }>(
+    `select id, employee_id, employee_code, employee_name, branch, basic::float8 as basic, da::float8 as da, hra::float8 as hra,
+            other_earnings::float8 as other_earnings, gross::float8 as gross, pf_employee::float8 as pf_employee, pf_employer::float8 as pf_employer,
+            esi_employee::float8 as esi_employee, esi_employer::float8 as esi_employer, pt::float8 as pt, lop::float8 as lop,
+            other_deductions::float8 as other_deductions, net::float8 as net, warnings
+       from payroll_draft_lines where draft_id = $1 order by employee_name, id`, [draftId]);
+  const lines = rows.map(r => ({
+    id: r.id, employeeId: r.employee_id, employeeCode: r.employee_code, employeeName: r.employee_name, branch: r.branch,
+    basic: r.basic, da: r.da, hra: r.hra, otherEarnings: r.other_earnings, gross: r.gross, pfEmployee: r.pf_employee, pfEmployer: r.pf_employer,
+    esiEmployee: r.esi_employee, esiEmployer: r.esi_employer, pt: r.pt, lop: r.lop, otherDeductions: r.other_deductions, net: r.net, warnings: r.warnings,
+  })) as unknown as DraftLine[];
+  return { draft: { id: d.id, month: d.pay_month, year: d.pay_year, status: d.status }, lines };
+}
+
+/** What would stop this draft from being finalised, and what to know first. Writes nothing. */
+async function assess(q: Queryable, data: Loaded): Promise<FinaliseCheck> {
+  const { draft, lines } = data;
+  const problems: string[] = [];
+  const notes: string[] = [];
+  const label = monthName(draft.month, draft.year);
+  if (draft.status !== 'DRAFT') problems.push(draft.status === 'FINALISED' ? `${label} has already been finalised.` : 'This draft was discarded.');
+  if (lines.length === 0) problems.push('The sheet has nobody on it.');
+  const negative = lines.filter(l => l.net < 0);
+  if (negative.length > 0) problems.push(`Net pay is negative for ${negative.slice(0, 5).map(l => `${l.employeeName} (${l.employeeCode})`).join(', ')}${negative.length > 5 ? ` and ${negative.length - 5} more` : ''}. Correct these first.`);
+
+  const existing = await q.query<{ id: number; status: string }>(
+    `select id, status::text as status from payroll_runs where payroll_month = $1 and payroll_year = $2 and status <> 'CANCELLED' order by id limit 1`,
+    [draft.month, draft.year]);
+  if (existing.rows[0]) problems.push(`A payroll run for ${label} already exists (status ${existing.rows[0].status}). Finalising never replaces a run: cancel that run first if it is wrong.`);
+
+  const noMobile = lines.length === 0 ? 0 : (await q.query<{ n: number }>(
+    `select count(*)::int as n from employees where id = any($1::int[]) and nullif(btrim(coalesce(mobile_number, '')), '') is null`, [lines.map(l => l.employeeId)])).rows[0]!.n;
+  if (noMobile > 0) notes.push(`${noMobile} ${noMobile === 1 ? 'person has' : 'people have'} no mobile number, so their payslip cannot be sent on WhatsApp.`);
+  const warned = lines.filter(l => l.warnings.length > 0).length;
+  if (warned > 0) notes.push(`${warned} lines still carry a note on the sheet.`);
+  const totals = runTotals(lines);
+  return { canFinalise: problems.length === 0, problems, notes, people: lines.length, totalNet: totals.totalNet, month: draft.month, year: draft.year };
+}
+
+export async function finaliseCheck(q: Queryable, draftId: number): Promise<FinaliseCheck | null> {
+  const data = await load(q, draftId, false);
+  return data ? assess(q, data) : null;
+}
+
+export type FinaliseResult =
+  | { ok: true; runId: number; people: number; month: number; year: number; totals: { totalGross: string; totalDeductions: string; totalNet: string } }
+  | { ok: false; error: string; status: number };
+
+/**
+ * One transaction: lock the draft, check everything again, insert the run and its records, mark the draft finalised.
+ * If anything is wrong nothing is written.
+ */
+export async function finaliseDraft(pool: PoolLike, input: { draftId: number; userId: number }): Promise<FinaliseResult> {
+  return withTransaction<FinaliseResult>(pool, async q => {
+    const data = await load(q, input.draftId, true);
+    if (!data) throw new AbortTransaction<FinaliseResult>({ ok: false, error: 'Draft not found', status: 404 });
+    const check = await assess(q, data);
+    if (!check.canFinalise) throw new AbortTransaction<FinaliseResult>({ ok: false, error: check.problems.join(' '), status: 409 });
+
+    const { draft, lines } = data;
+    const facts = await q.query<{ id: number; designation: string | null; email: string | null; mobile_number: string | null; joining_date: string | null }>(
+      `select id, designation, email, mobile_number, joining_date::text as joining_date from employees where id = any($1::int[])`, [lines.map(l => l.employeeId)]);
+    const byId = new Map(facts.rows.map(f => [f.id, f]));
+    const totals = runTotals(lines);
+
+    const run = await q.query<{ id: number }>(
+      `insert into payroll_runs (payroll_month, payroll_year, original_file_name, file_storage_path, uploaded_by, employee_count, total_gross, total_deductions, total_net, status)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'IMPORTED') returning id`,
+      [draft.month, draft.year, `Payroll calculator - ${monthName(draft.month, draft.year)}`, `calculator/draft-${draft.id}`, input.userId, lines.length,
+        totals.totalGross, totals.totalDeductions, totals.totalNet],
+    );
+    const runId = run.rows[0]!.id;
+
+    for (const l of lines) {
+      const f = byId.get(l.employeeId);
+      const v = recordFromLine(l, { designation: f?.designation ?? null, email: f?.email ?? null, mobile: f?.mobile_number ?? null, joiningDate: f?.joining_date ?? null });
+      await q.query(
+        `insert into payroll_records
+           (payroll_run_id, employee_id, employee_code, employee_name, mobile_number, email, designation, branch, joining_date,
+            basic, da, hra, other_earnings, gross_salary, pf_employee, pf_employer, esi_employee, esi_employer, pt, lop, other_deductions, net_salary, additional_components)
+         values ($1, null, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22::jsonb)`,
+        [runId, v.employeeCode, v.employeeName, v.mobileNumber, v.email, v.designation, v.branch, v.joiningDate, v.basic, v.da, v.hra, v.otherEarnings,
+          v.grossSalary, v.pfEmployee, v.pfEmployer, v.esiEmployee, v.esiEmployer, v.pt, v.lop, v.otherDeductions, v.netSalary, JSON.stringify(v.additionalComponents)],
+      );
+    }
+    await q.query(`update payroll_drafts set status = 'FINALISED', finalised_at = now(), finalised_run_id = $2 where id = $1`, [draft.id, runId]);
+    await writeAudit(q, {
+      actorType: 'USER', actorUserId: input.userId, action: 'PAYROLL_DRAFT_FINALISED', entityType: 'payroll_draft', entityId: String(draft.id),
+      newValue: { runId, month: draft.month, year: draft.year, people: lines.length, totalNet: totals.totalNet },
+    });
+    return { ok: true, runId, people: lines.length, month: draft.month, year: draft.year, totals };
+  });
+}

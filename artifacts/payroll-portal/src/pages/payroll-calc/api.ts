@@ -93,6 +93,10 @@ export interface CbxCheck {
   notPayable: { employeeCode: string; employeeName: string; amount: number; reason: string }[];
 }
 
+export interface FinaliseCheck {
+  canFinalise: boolean; problems: string[]; notes: string[]; people: number; totalNet: string; month: number; year: number;
+}
+
 export const bankKeys = {
   bank: ['payroll-calc', 'bank'] as const,
   cbx: (draftId: number) => ['payroll-calc', 'cbx', draftId] as const,

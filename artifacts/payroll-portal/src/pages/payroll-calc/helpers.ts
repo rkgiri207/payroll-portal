@@ -112,9 +112,16 @@ export function fileToBase64(file: File): Promise<string> {
 export const accountProblem = (raw: string): string | null =>
   /^[0-9]{5,20}$/.test(raw.replace(/[\s-]/g, '')) ? null : 'The account number must be 5 to 20 digits';
 
-/** Four letters, a zero, then six letters or digits. */
-export const ifscProblem = (raw: string): string | null =>
-  /^[A-Z]{4}0[A-Z0-9]{6}$/.test(raw.trim().toUpperCase()) ? null : 'The IFSC code must look like HDFC0000099';
+/** Eleven characters: four letters (the bank), a zero, then six letters or digits. Any bank's code is fine. */
+export function ifscProblem(raw: string): string | null {
+  const code = raw.trim().toUpperCase();
+  if (/^[A-Z]{4}0[A-Z0-9]{6}$/.test(code)) return null;
+  const rule = 'An IFSC code has 11 characters: four letters for the bank, a zero, then six letters or digits, for example SBIN0001234.';
+  if (code.length !== 11) return `This code has ${code.length} characters, but an IFSC code has 11. ${rule}`;
+  if (!/^[A-Z]{4}/.test(code)) return `The first four characters must be letters (the bank's code). ${rule}`;
+  if (code[4] !== '0') return `The fifth character must be the digit zero. ${rule}`;
+  return `The last six characters must be letters or digits only. ${rule}`;
+}
 
 export const maskedAccount = (last4: string | null): string => (last4 ? `XXXX${last4}` : '—');
 

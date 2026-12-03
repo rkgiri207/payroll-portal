@@ -84,3 +84,13 @@ test('matching names to employees: exact, same words in another order, ambiguous
   assert.deepEqual(matchName('', people), { status: 'UNMATCHED', employeeId: null, candidates: [] });
   assert.equal(matchName('Kumar', people).status, 'UNMATCHED', 'a part of a name is not a match');
 });
+
+test('an IFSC problem is explained, and any bank is accepted', async () => {
+  const { ifscProblemText } = await import('./cbx');
+  assert.match(ifscProblemText('IOB79698'), /has 8 characters, but an IFSC code has 11/);
+  assert.match(ifscProblemText('1BIN0001234'), /first four characters must be letters/);
+  assert.match(ifscProblemText('SBIN1001234'), /fifth character must be the digit zero/);
+  assert.match(ifscProblemText('SBIN0001-34'), /last six characters/);
+  assert.match(ifscProblemText(null), /has 0 characters/);
+  for (const bank of ['SBIN0001234', 'ICIC0007203', 'UBIN0802565', 'BKID0008675', 'IOBA0000031', 'HDFC0000099']) assert.equal(cleanIfsc(bank), bank, bank);
+});

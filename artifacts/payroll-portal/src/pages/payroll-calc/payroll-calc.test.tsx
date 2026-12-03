@@ -227,3 +227,9 @@ test('the finalise summary shows what would stop it and what to know first', () 
   const blocked = render({ canFinalise: false, problems: ['A payroll run for October 2026 already exists (status IMPORTED). Finalising never replaces a run.'], notes: [], people: 1, totalNet: '100.00', month: 10, year: 2026 });
   assert.ok(blocked.includes('already exists') && blocked.includes('1</span> person,') && blocked.includes('It cannot be finalised until this is fixed.'));
 });
+
+test('an IFSC problem says what is wrong and never favours one bank', () => {
+  assert.match(ifscProblem('IOB79698')!, /has 8 characters, but an IFSC code has 11/);
+  assert.match(ifscProblem('SBIN1001234')!, /fifth character must be the digit zero/);
+  for (const bank of ['SBIN0001234', 'ICIC0007203', 'UBIN0802565', 'BKID0008675', 'IOBA0000031', 'hdfc0000099']) assert.equal(ifscProblem(bank), null, bank);
+});

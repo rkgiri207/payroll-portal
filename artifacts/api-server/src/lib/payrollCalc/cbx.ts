@@ -32,6 +32,16 @@ export function cleanIfsc(raw: unknown): string | null {
   return /^[A-Z]{4}0[A-Z0-9]{6}$/.test(text) ? text : null;
 }
 
+/** Says what is wrong with an IFSC code, in plain words. Any bank's code is accepted; the rule is only its shape. */
+export function ifscProblemText(raw: unknown): string {
+  const code = String(raw ?? '').trim().toUpperCase();
+  const rule = 'An IFSC code has 11 characters: four letters for the bank, a zero, then six letters or digits, for example SBIN0001234.';
+  if (code.length !== 11) return `This code has ${code.length} characters, but an IFSC code has 11. ${rule}`;
+  if (!/^[A-Z]{4}/.test(code)) return `The first four characters must be letters (the bank's code). ${rule}`;
+  if (code[4] !== '0') return `The fifth character must be the digit zero. ${rule}`;
+  return `The last six characters must be letters or digits only. ${rule}`;
+}
+
 /** A name safe to put in a comma-separated line: no commas, quotes or line breaks, single spaces, trimmed. */
 export const cleanName = (name: string): string => name.replace(/[",\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
 

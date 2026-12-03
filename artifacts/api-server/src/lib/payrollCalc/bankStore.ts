@@ -1,5 +1,5 @@
 import type { Queryable } from '../attendance/db';
-import { buildCbx, cbxFileName, cleanAccount, cleanIfsc, maskAccount, matchName, parseCbx, type CbxPayment, type MatchStatus } from './cbx';
+import { buildCbx, cbxFileName, cleanAccount, cleanIfsc, ifscProblemText, maskAccount, matchName, parseCbx, type CbxPayment, type MatchStatus } from './cbx';
 
 /**
  * Bank details and the salary transfer file. Account numbers stay in the database and in the downloaded
@@ -25,7 +25,7 @@ export function validateBank(body: unknown): { ok: true; account: string; ifsc: 
   const account = cleanAccount(b.accountNumber);
   if (!account) return { ok: false, error: 'The account number must be 5 to 20 digits' };
   const ifsc = cleanIfsc(b.ifsc);
-  if (!ifsc) return { ok: false, error: 'The IFSC code must look like HDFC0000099 (four letters, a zero, then six letters or digits)' };
+  if (!ifsc) return { ok: false, error: ifscProblemText(b.ifsc) };
   return { ok: true, account, ifsc };
 }
 

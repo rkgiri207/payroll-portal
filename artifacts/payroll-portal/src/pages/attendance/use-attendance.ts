@@ -7,6 +7,8 @@ export const keys = {
   settings: ['attendance', 'settings'] as const,
   campuses: ['attendance', 'campuses'] as const,
   shifts: (campusId: number) => ['attendance', 'shifts', campusId] as const,
+  shiftGroups: (campusId: number) => ['attendance', 'shift-groups', campusId] as const,
+  employeeShifts: (employeeId: number) => ['attendance', 'employee-shifts', employeeId] as const,
   employees: (params: string) => ['attendance', 'employees', params] as const,
   assignments: (employeeId: number) => ['attendance', 'assignments', employeeId] as const,
   dashboard: ['attendance', 'dashboard'] as const,

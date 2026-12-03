@@ -7,17 +7,19 @@ export interface ShiftRow {
   graceMinutes: number;
   weekdays: number[];     // 0 = Sunday ... 6 = Saturday
   effectiveFrom: string;  // YYYY-MM-DD
+  /** The last day this version applies, when a newer version has replaced it. Open-ended when absent. */
+  endDate?: string | null;
 }
 
 /**
- * Pick the shift that applies on a date: among shifts that include the weekday and
- * have started (effective_from <= date), take the latest effective_from; ties go to
+ * Pick the shift that applies on a date: among shifts that include the weekday, have started
+ * (effective_from <= date) and have not ended (end_date >= date), take the latest effective_from; ties go to
  * the highest id. Returns null when the campus has no shift for that day.
  * Past events keep their own snapshot, so changing shifts never rewrites history.
  */
 export function pickShift(shifts: ShiftRow[], workDate: string, weekday: number): ShiftRow | null {
   const candidates = shifts.filter(
-    shift => shift.effectiveFrom <= workDate && shift.weekdays.includes(weekday),
+    shift => shift.effectiveFrom <= workDate && (!shift.endDate || workDate <= shift.endDate) && shift.weekdays.includes(weekday),
   );
   if (candidates.length === 0) return null;
   return candidates.reduce((best, current) => {

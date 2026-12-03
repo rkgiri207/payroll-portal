@@ -55,6 +55,23 @@ export interface Campus {
 export interface Shift {
   id: number; campusId: number; loginTime: string; logoutTime: string; graceMinutes: number;
   weekdays: number[]; effectiveFrom: string;
+  /** The timetable (shift group) it belongs to, and the last day it applies once a newer version replaced it. */
+  groupId?: number; groupName?: string; endDate?: string | null;
+}
+
+/** A named timetable of a campus, such as "Morning A" (the default) or "Morning B". */
+export interface ShiftGroup { id: number; campusId: number; name: string; isDefault: boolean; shiftCount: number; employees: number }
+
+export interface AssignPreview {
+  kind: 'PERMANENT' | 'TEMPORARY'; group: { id: number; name: string; campusName: string };
+  blockers: string[]; warnings: string[];
+  willChange: { employeeId: number; name: string; from: string }[];
+  skipped: { employeeId: number; name: string; reason: string }[];
+}
+
+export interface EmployeeShifts {
+  current: { groupId: number; groupName: string; temporary: boolean } | null;
+  assignments: { id: number; groupId: number; groupName: string; campusName: string; kind: 'PERMANENT' | 'TEMPORARY'; startDate: string; endDate: string | null; upcoming: boolean }[];
 }
 
 export interface SettingRow {
@@ -65,6 +82,8 @@ export interface EmployeeRow {
   id: number; employeeCode: string; employeeName: string; designation: string | null; branch: string | null;
   status: string; mobileNumber: string | null; joiningDate: string | null; whatsapp: string | null; attendanceApplicable: boolean;
   reportsDuringVacations: boolean; hasRegistration: boolean; primaryCampusId: number | null; primaryCampusName: string | null; activeTemporary: number;
+  /** The timetable the person follows today at their main campus, and whether it is a temporary swap. */
+  shiftGroupId?: number | null; shiftName?: string | null; shiftIsDefault?: boolean; shiftTemporary?: boolean;
 }
 
 /** A person in the latest payroll run, offered when adding employees. */
@@ -200,6 +219,7 @@ export function shiftStatuses(shifts: Shift[], today: string): Record<number, 'C
   const result: Record<number, 'CURRENT' | 'UPCOMING' | 'PAST'> = {};
   const latestByDay = new Map<number, Shift>();
   for (const shift of shifts) {
+    if (shift.endDate && shift.endDate < today) { result[shift.id] = 'PAST'; continue; }
     if (shift.effectiveFrom > today) { result[shift.id] = 'UPCOMING'; continue; }
     for (const day of shift.weekdays) {
       const best = latestByDay.get(day);
@@ -266,3 +286,11 @@ export interface EmployeeMonth {
   leave: LeaveHistoryRow[]; academicYear: { id: number; label: string } | null;
   balances: { leaveType: string; balance: number }[]; ledger: LedgerRow[]; permissions: PermissionHistoryRow[];
 }
+
+// ── Changing a shift ───────────────────────────────────────────────────────────
+export interface ShiftLock { locked: boolean; reason: string | null }
+export interface ShiftChangePreview {
+  mode: 'EDIT' | 'NEW_VERSION'; lock: ShiftLock; blockers: string[]; warnings: string[];
+  impact: { employees: number; checkIns30d: number; lateNow: number; lateAfter: number; newlyLatePeople: number };
+}
+export interface ShiftsReply { shifts: Shift[]; today: string; locks?: Record<number, ShiftLock> }

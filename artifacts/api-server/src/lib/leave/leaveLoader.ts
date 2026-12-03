@@ -53,7 +53,7 @@ export async function loadLeaveFacts(
   }));
 
   const shiftsByCampus: Record<number, ShiftRow[]> = {};
-  for (const campusId of new Set(assignments.map(a => a.campusId))) shiftsByCampus[campusId] = await getShifts(q, campusId);
+  for (const campusId of new Set(assignments.map(a => a.campusId))) shiftsByCampus[campusId] = await getShifts(q, campusId, employeeId, startDate);
 
   let holidays: HolidayRow[] = [];
   let rules: LeavePolicyRules = DEFAULT_RULES;

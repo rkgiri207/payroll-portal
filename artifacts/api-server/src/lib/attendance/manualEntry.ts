@@ -108,7 +108,7 @@ export async function addManualEntry(
     let punctuality: 'ON_TIME' | 'LATE' | 'NO_SHIFT' | 'NOT_APPLICABLE' = 'NOT_APPLICABLE';
     let lateMinutes: number | null = null;
     if (input.type === 'IN') {
-      shift = pickShift(await getShifts(q, campusId), input.date, weekdayOf(input.date));
+      shift = pickShift(await getShifts(q, campusId, input.employeeId, input.date), input.date, weekdayOf(input.date));
       const verdict = evaluatePunctuality(shift, timeToMinutes(input.time));
       punctuality = verdict.punctuality;
       lateMinutes = verdict.lateMinutes;

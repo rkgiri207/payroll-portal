@@ -16,7 +16,8 @@ import {
   type Assignment, type Campus, type EmployeeRow, type PayrollPerson,
 } from './api';
 import { AddFromPayrollDialog, PayrollPicker } from './payroll-people';
-import { errorText, keys, useRefresh } from './use-attendance';
+import { EmployeeShiftSection } from './shift-groups-ui';
+import { errorText, keys, useMe, useRefresh } from './use-attendance';
 
 const NO_CAMPUS = 'none';
 
@@ -364,6 +365,7 @@ function CampusSection({ employee, campuses, onChanged }: { employee: EmployeeRo
 
 export function EmployeeSetupDialog(props: { employee: EmployeeRow; campuses: Campus[]; onClose(): void }) {
   const { employee, campuses, onClose } = props;
+  const isDirector = useMe().data?.role === 'DIRECTOR';
   const refresh = useRefresh();
   const changed = () => refresh(['attendance', 'employees'], keys.campuses);
 
@@ -377,6 +379,7 @@ export function EmployeeSetupDialog(props: { employee: EmployeeRow; campuses: Ca
         <div className="space-y-5">
           <RegistrationSection employee={employee} onSaved={changed} />
           <CampusSection employee={employee} campuses={campuses} onChanged={changed} />
+          <EmployeeShiftSection employeeId={employee.id} isDirector={isDirector} />
           <DetailsSection employee={employee} onSaved={changed} />
         </div>
         <DialogFooter><Button variant="outline" onClick={onClose}>Close</Button></DialogFooter>

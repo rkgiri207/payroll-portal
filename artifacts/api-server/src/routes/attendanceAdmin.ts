@@ -27,6 +27,10 @@ import { pickViewDate } from '../lib/attendance/viewDate';
 import { getMonthView, MAX_LOOKBACK_DAYS } from '../lib/attendance/dayViews';
 import { getEmployeeMonth } from '../lib/attendance/employeeHistory';
 import { listPayrollPeople } from '../lib/attendance/payrollPeople';
+import { applyChange, locksForCampus, previewChange } from '../lib/attendance/shiftChange';
+import {
+  applyAssign, createGroup, deleteGroup, listEmployeeShifts, listGroups, previewAssign, removeUpcoming, renameGroup, validateAssign, validateGroupName,
+} from '../lib/attendance/shiftGroups';
 import { addManualEntry, cancelEvent, validateCancel, validateManualEntry } from '../lib/attendance/manualEntry';
 import { employeeMonthSheets, fileSafe, tablesToXlsx } from '../lib/leave/reportExcel';
 import { weekdayOf } from '../lib/leave/calendar';
@@ -160,7 +164,128 @@ router.patch('/campuses/:id', handle(async (req, res) => {
 router.get('/campuses/:id/shifts', handle(async (req, res) => {
   const id = toId(req.params.id);
   if (!id) return bad(res, 'Invalid campus');
-  res.json({ shifts: await listShiftViews(db, id), today: today() });
+  res.json({ shifts: await listShiftViews(db, id), today: today(), locks: await locksForCampus(db, id, istParts(new Date())) });
+}));
+
+// Changing a shift's timings. Director only. Preview writes nothing; the change checks everything again before it saves.
+const directorOnly = (res: Response): boolean => {
+  if (actorOf(res).role === 'DIRECTOR') return true;
+  bad(res, 'Only the Director can change shift timings', 403);
+  return false;
+};
+
+// Shift groups (named timetables of a campus) and who follows which. Director only for every change.
+router.get('/campuses/:id/shift-groups', handle(async (req, res) => {
+  const id = toId(req.params.id);
+  if (!id) return bad(res, 'Invalid campus');
+  res.json({ groups: await listGroups(db, id, today()) });
+}));
+
+router.post('/campuses/:id/shift-groups', handle(async (req, res) => {
+  if (!directorOnly(res)) return;
+  const id = toId(req.params.id);
+  if (!id) return bad(res, 'Invalid campus');
+  const name = validateGroupName((req.body as { name?: unknown })?.name);
+  if (!name.ok) return bad(res, name.error);
+  const made = await withTransaction(db, async q => {
+    const result = await createGroup(q, id, name.name, actorOf(res).userId);
+    if (result.ok) await writeAudit(q, { actorType: 'USER', actorUserId: actorOf(res).userId, action: 'SHIFT_GROUP_CREATED', entityType: 'shift_group', entityId: String(result.value.id), newValue: { name: name.name, campusId: id } });
+    return result;
+  });
+  if (!made.ok) return bad(res, made.error, made.status);
+  res.status(201).json({ group: made.value });
+}));
+
+router.put('/shift-groups/:id', handle(async (req, res) => {
+  if (!directorOnly(res)) return;
+  const id = toId(req.params.id);
+  if (!id) return bad(res, 'Invalid shift group');
+  const name = validateGroupName((req.body as { name?: unknown })?.name);
+  if (!name.ok) return bad(res, name.error);
+  const renamed = await withTransaction(db, async q => {
+    const result = await renameGroup(q, id, name.name);
+    if (result.ok) await writeAudit(q, { actorType: 'USER', actorUserId: actorOf(res).userId, action: 'SHIFT_GROUP_RENAMED', entityType: 'shift_group', entityId: String(id), oldValue: { name: result.value.before }, newValue: { name: result.value.after } });
+    return result;
+  });
+  if (!renamed.ok) return bad(res, renamed.error, renamed.status);
+  res.json({ ok: true });
+}));
+
+router.delete('/shift-groups/:id', handle(async (req, res) => {
+  if (!directorOnly(res)) return;
+  const id = toId(req.params.id);
+  if (!id) return bad(res, 'Invalid shift group');
+  const removed = await withTransaction(db, async q => {
+    const result = await deleteGroup(q, id);
+    if (result.ok) await writeAudit(q, { actorType: 'USER', actorUserId: actorOf(res).userId, action: 'SHIFT_GROUP_DELETED', entityType: 'shift_group', entityId: String(id), oldValue: { name: result.value.name, campusId: result.value.campusId } });
+    return result;
+  });
+  if (!removed.ok) return bad(res, removed.error, removed.status);
+  res.json({ ok: true });
+}));
+
+router.post('/shift-assignments/preview', handle(async (req, res) => {
+  if (!directorOnly(res)) return;
+  const input = validateAssign(req.body);
+  if (!input.ok) return bad(res, input.error);
+  const result = await previewAssign(db, input.value, istParts(new Date()));
+  if (!result.ok) return bad(res, result.error, result.status);
+  res.json(result.value.preview);
+}));
+
+router.post('/shift-assignments', handle(async (req, res) => {
+  if (!directorOnly(res)) return;
+  const input = validateAssign(req.body);
+  if (!input.ok) return bad(res, input.error);
+  const result = await applyAssign(db, { assign: input.value, confirm: (req.body as { confirm?: unknown }).confirm === true, userId: actorOf(res).userId, now: istParts(new Date()) });
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error, blockers: result.blockers, warnings: result.warnings });
+    return;
+  }
+  res.json(result.value);
+}));
+
+router.get('/employees/:id/shifts', handle(async (req, res) => {
+  const id = toId(req.params.id);
+  if (!id) return bad(res, 'Invalid employee');
+  res.json(await listEmployeeShifts(db, id, today()));
+}));
+
+router.delete('/shift-assignments/:id', handle(async (req, res) => {
+  if (!directorOnly(res)) return;
+  const id = toId(req.params.id);
+  if (!id) return bad(res, 'Invalid assignment');
+  const result = await removeUpcoming(db, { assignmentId: id, today: today(), userId: actorOf(res).userId });
+  if (!result.ok) return bad(res, result.error, result.status);
+  res.json({ ok: true });
+}));
+
+router.post('/shifts/:id/change/preview', handle(async (req, res) => {
+  if (!directorOnly(res)) return;
+  const id = toId(req.params.id);
+  if (!id) return bad(res, 'Invalid shift');
+  const settings = await loadSettings(db);
+  const input = validateShift(req.body, { graceMinutes: settings.defaultGraceMinutes });
+  if (!input.ok) return bad(res, input.error);
+  const result = await previewChange(db, id, input.value, istParts(new Date()));
+  if (!result.ok) return bad(res, result.error, result.status);
+  res.json(result.preview);
+}));
+
+router.post('/shifts/:id/change', handle(async (req, res) => {
+  if (!directorOnly(res)) return;
+  const id = toId(req.params.id);
+  if (!id) return bad(res, 'Invalid shift');
+  const settings = await loadSettings(db);
+  const input = validateShift(req.body, { graceMinutes: settings.defaultGraceMinutes });
+  if (!input.ok) return bad(res, input.error);
+  const confirm = (req.body as { confirm?: unknown }).confirm === true;
+  const result = await applyChange(db, { shiftId: id, change: input.value, confirm, userId: actorOf(res).userId, now: istParts(new Date()) });
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error, blockers: result.blockers, warnings: result.warnings });
+    return;
+  }
+  res.json({ mode: result.mode, shiftId: result.shiftId });
 }));
 
 router.post('/campuses/:id/shifts', handle(async (req, res) => {
@@ -170,7 +295,10 @@ router.post('/campuses/:id/shifts', handle(async (req, res) => {
   const input = validateShift(req.body, { graceMinutes: settings.defaultGraceMinutes });
   if (!input.ok) return bad(res, input.error);
   const { userId } = actorOf(res);
-  const created = await createShift(db, id, input.value, userId);
+  const requestedGroup = (req.body as { groupId?: unknown }).groupId;
+  const groupId = requestedGroup === undefined || requestedGroup === null || requestedGroup === '' ? null : toId(requestedGroup);
+  if (requestedGroup !== undefined && requestedGroup !== null && requestedGroup !== '' && !groupId) return bad(res, 'Invalid shift group');
+  const created = await createShift(db, id, input.value, userId, groupId);
   if (!created.ok) return bad(res, created.error, created.error === 'Campus not found' ? 404 : 409);
   await writeAudit(db, {
     actorType: 'USER', actorUserId: userId, action: 'SHIFT_CREATED', entityType: 'campus_shift',

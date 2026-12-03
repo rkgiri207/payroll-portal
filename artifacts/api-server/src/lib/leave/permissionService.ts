@@ -46,7 +46,7 @@ export async function loadPermissionContext(q: Queryable, employeeId: number, da
   );
   const assignments: AssignmentRow[] = a.rows.map(r => ({ campusId: r.campus_id, kind: r.kind, mode: r.mode, startDate: r.start_date, endDate: r.end_date }));
   const shiftsByCampus: Record<number, ShiftRow[]> = {};
-  for (const campusId of new Set(assignments.map(x => x.campusId))) shiftsByCampus[campusId] = await getShifts(q, campusId);
+  for (const campusId of new Set(assignments.map(x => x.campusId))) shiftsByCampus[campusId] = await getShifts(q, campusId, employeeId, date);
 
   let holidays: HolidayRow[] = [];
   if (yearId !== null) {

@@ -1,3 +1,5 @@
+import { groupOf } from './shiftGroupSql';
+
 /**
  * "Who is expected to check in today": ONE definition, used by every dashboard number and list, so
  * the cards, the campus table, the Unmarked list and the Director's summary can never disagree.
@@ -7,7 +9,7 @@
  *
  * An employee is expected when they are active and attendance applies to them, have a campus
  * assignment covering the date, AND the day is a working day at that campus:
- *   - a shift runs on that weekday, and
+ *   - a shift of the timetable (shift group) the person follows runs on that weekday, and
  *   - the day is not closed by a CONFIRMED holiday, weekly off, or school vacation
  *     (staff flagged "reports during vacations" are still expected in a vacation), and
  *   - the day is not a SPECIAL WORKING DAY exception to the above: a confirmed special working day
@@ -47,7 +49,8 @@ export const EXPECTED_BASE = `
   and a.start_date <= $1::date and (a.end_date is null or a.end_date >= $1::date)
   and (${SPECIAL_WORKING_DAY}
        or (exists (select 1 from campus_shifts s
-                    where s.campus_id = a.campus_id and s.effective_from <= $1::date and $2::smallint = any(s.weekdays))
+                    where s.campus_id = a.campus_id and s.group_id = ${groupOf('a.employee_id', 'a.campus_id', '$1::date')}
+                      and s.effective_from <= $1::date and (s.end_date is null or s.end_date >= $1::date) and $2::smallint = any(s.weekdays))
            and not ${CLOSED_BY_CALENDAR}))`;
 
 /** Expected to check in: a working day, and not on approved full-day leave. */

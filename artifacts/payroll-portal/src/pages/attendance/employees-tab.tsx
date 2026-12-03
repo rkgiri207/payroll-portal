@@ -1,17 +1,19 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Plus, Search, Settings2 } from 'lucide-react';
+import { CalendarClock, Plus, Search, Settings2 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { adminGet, formatWhatsapp, type EmployeeRow } from './api';
 import { AddEmployeeDialog, EmployeeSetupDialog } from './employee-dialogs';
-import { errorText, keys, useCampuses } from './use-attendance';
+import { AssignShiftDialog } from './shift-groups-ui';
+import { errorText, keys, useCampuses, useMe, useRefresh } from './use-attendance';
 
 const PAGE_SIZE = 50;
 
@@ -23,6 +25,12 @@ export function EmployeesTab() {
   const [page, setPage] = useState(1);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<EmployeeRow | null>(null);
+  // People ticked for a shift change. Kept by id so the choice survives paging and searching.
+  const [picked, setPicked] = useState<Map<number, EmployeeRow>>(new Map());
+  const [assigning, setAssigning] = useState(false);
+  const isDirector = useMe().data?.role === 'DIRECTOR';
+  const refresh = useRefresh();
+  const toggle = (e: EmployeeRow, on: boolean) => setPicked(prev => { const next = new Map(prev); if (on) next.set(e.id, e); else next.delete(e.id); return next; });
 
   useEffect(() => {
     const timer = setTimeout(() => { setDebounced(search); setPage(1); }, 300);
@@ -49,7 +57,15 @@ export function EmployeesTab() {
           <CardTitle className="text-lg">Employees</CardTitle>
           <CardDescription>Register each employee&apos;s WhatsApp number and campus. New employees can be added here too.</CardDescription>
         </div>
-        <Button onClick={() => setAdding(true)}><Plus className="mr-2 h-4 w-4" />Add employee</Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          {isDirector && picked.size > 0 && (
+            <>
+              <Button variant="ghost" onClick={() => setPicked(new Map())}>Clear ({picked.size})</Button>
+              <Button variant="secondary" onClick={() => setAssigning(true)} data-testid="assign-shift"><CalendarClock className="mr-2 h-4 w-4" />Assign to shift ({picked.size})</Button>
+            </>
+          )}
+          <Button onClick={() => setAdding(true)}><Plus className="mr-2 h-4 w-4" />Add employee</Button>
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row">
@@ -77,13 +93,19 @@ export function EmployeesTab() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Employee</TableHead><TableHead>Campus</TableHead><TableHead>WhatsApp number</TableHead>
+                  {isDirector && <TableHead className="w-10"><span className="sr-only">Choose</span></TableHead>}
+                  <TableHead>Employee</TableHead><TableHead>Campus</TableHead><TableHead>Shift</TableHead><TableHead>WhatsApp number</TableHead>
                   <TableHead>Attendance</TableHead><TableHead className="w-28" />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {list.data!.employees.map(e => (
                   <TableRow key={e.id}>
+                    {isDirector && (
+                      <TableCell>
+                        <Checkbox checked={picked.has(e.id)} onCheckedChange={v => toggle(e, v === true)} aria-label={`Choose ${e.employeeName} for a shift change`} disabled={e.status !== 'ACTIVE'} />
+                      </TableCell>
+                    )}
                     <TableCell>
                       <div className="font-medium">{e.employeeName}{e.status !== 'ACTIVE' && <Badge variant="secondary" className="ml-2">Inactive</Badge>}</div>
                       <div className="text-xs text-muted-foreground">{e.employeeCode}{e.designation ? ` · ${e.designation}` : ''}</div>
@@ -91,6 +113,9 @@ export function EmployeesTab() {
                     <TableCell>
                       {e.primaryCampusName ?? <Badge variant="destructive">Not set</Badge>}
                       {e.activeTemporary > 0 && <span className="ml-2 text-xs text-muted-foreground">+{e.activeTemporary} temporary</span>}
+                    </TableCell>
+                    <TableCell data-testid="shift-cell">
+                      {e.shiftName ? <>{e.shiftName}{e.shiftTemporary && <Badge variant="outline" className="ml-2">Temporary</Badge>}</> : <span className="text-muted-foreground">-</span>}
                     </TableCell>
                     <TableCell>{e.whatsapp ? <span className="tabular-nums">{formatWhatsapp(e.whatsapp)}</span> : <Badge variant="destructive">Not registered</Badge>}</TableCell>
                     <TableCell>{e.attendanceApplicable ? <Badge>On</Badge> : <Badge variant="secondary">Off</Badge>}{!e.joiningDate && <Badge variant="destructive" className="ml-1" title="No joining date: no leave is credited">No joining date</Badge>}{e.reportsDuringVacations && <Badge variant="outline" className="ml-1" title="Works during school vacations">Vacations</Badge>}</TableCell>
@@ -115,6 +140,10 @@ export function EmployeesTab() {
         )}
       </CardContent>
 
+      {assigning && picked.size > 0 && (
+        <AssignShiftDialog employees={[...picked.values()]} onClose={() => setAssigning(false)}
+          onDone={() => { setAssigning(false); setPicked(new Map()); refresh(['attendance', 'employees'], keys.campuses); }} />
+      )}
       {adding && <AddEmployeeDialog campuses={campuses.data ?? []} onClose={() => setAdding(false)} />}
       {editing && <EmployeeSetupDialog key={editing.id} employee={editing} campuses={campuses.data ?? []} onClose={() => setEditing(null)} />}
     </Card>

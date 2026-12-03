@@ -2,6 +2,7 @@ import { PG_FOREIGN_KEY_VIOLATION, PG_UNIQUE_VIOLATION, pgCode } from './adminAc
 import type { AssignmentInput, CampusInput, RegistrationInput, ShiftInput } from './adminValidation';
 import { withTransaction, type PoolLike, type Queryable } from './db';
 import { EXPECTED_BASE, EXPECTED_FILTER, ON_FULL_LEAVE } from './expectedSql';
+import { groupOf } from './shiftGroupSql';
 import { addDays } from './time';
 
 // NOTE: dates are cast to text and numerics to float8 in every query so the driver returns
@@ -86,46 +87,59 @@ export async function updateCampus(q: Queryable, id: number, input: CampusInput)
 export interface ShiftView {
   id: number; campusId: number; loginTime: string; logoutTime: string; graceMinutes: number;
   weekdays: number[]; effectiveFrom: string;
+  /** The timetable (shift group) it belongs to, and the last day it applies when a newer version replaced it. */
+  groupId: number; groupName: string; endDate: string | null;
 }
 
 export async function listShiftViews(q: Queryable, campusId: number): Promise<ShiftView[]> {
   const { rows } = await q.query<{
     id: number; campus_id: number; login_time: string; logout_time: string; grace_minutes: number;
-    weekdays: number[]; effective_from: string;
+    weekdays: number[]; effective_from: string; group_id: number; group_name: string; end_date: string | null;
   }>(
-    `select id, campus_id, login_time::text as login_time, logout_time::text as logout_time, grace_minutes,
-            weekdays, effective_from::text as effective_from
-       from campus_shifts where campus_id = $1 order by effective_from desc, id desc`,
+    `select s.id, s.campus_id, s.login_time::text as login_time, s.logout_time::text as logout_time, s.grace_minutes,
+            s.weekdays, s.effective_from::text as effective_from, s.group_id, g.name as group_name, s.end_date::text as end_date
+       from campus_shifts s join shift_groups g on g.id = s.group_id
+      where s.campus_id = $1 order by g.is_default desc, g.name, s.effective_from desc, s.id desc`,
     [campusId],
   );
   return rows.map(r => ({
     id: r.id, campusId: r.campus_id, loginTime: r.login_time.slice(0, 5), logoutTime: r.logout_time.slice(0, 5),
     graceMinutes: r.grace_minutes, weekdays: r.weekdays.map(Number), effectiveFrom: r.effective_from,
+    groupId: r.group_id, groupName: r.group_name, endDate: r.end_date,
   }));
 }
 
-/** Shifts are never edited; a change is a NEW row with a later effective date (history stays intact). */
-export async function createShift(q: Queryable, campusId: number, input: ShiftInput, userId: number): Promise<StoreResult<ShiftView>> {
+/**
+ * Add a shift to a timetable (the campus's default one when no group is given). A change to an existing shift is a NEW
+ * version with a later start date (see shiftChange), so history stays intact.
+ */
+export async function createShift(
+  q: Queryable, campusId: number, input: ShiftInput, userId: number, groupId: number | null = null,
+): Promise<StoreResult<ShiftView>> {
   try {
     const { rows } = await q.query<{ id: number }>(
-      `insert into campus_shifts (campus_id, login_time, logout_time, grace_minutes, weekdays, effective_from, created_by)
-       values ($1, $2::time, $3::time, $4, $5::smallint[], $6::date, $7) returning id`,
-      [campusId, input.loginTime, input.logoutTime, input.graceMinutes, input.weekdays, input.effectiveFrom, userId],
+      `insert into campus_shifts (campus_id, login_time, logout_time, grace_minutes, weekdays, effective_from, created_by, group_id)
+       values ($1, $2::time, $3::time, $4, $5::smallint[], $6::date, $7, $8::int) returning id`,
+      [campusId, input.loginTime, input.logoutTime, input.graceMinutes, input.weekdays, input.effectiveFrom, userId, groupId],
     );
     const all = await listShiftViews(q, campusId);
     const created = all.find(s => s.id === rows[0].id);
     return created ? okay(created) : failed('Could not read the new shift');
   } catch (error) {
-    if (pgCode(error) === PG_UNIQUE_VIOLATION) return failed('A shift with the same days and start date already exists');
+    if (pgCode(error) === PG_UNIQUE_VIOLATION) return failed('A shift with the same days and start date already exists in this shift group');
     if (pgCode(error) === PG_FOREIGN_KEY_VIOLATION) return failed('Campus not found');
+    if (error instanceof Error && error.message.includes('shift group of its own campus')) return failed('That shift group belongs to another campus');
     throw error;
   }
 }
 
-/** Only a shift that has not started yet may be deleted; started shifts are history. */
+/**
+ * Only a shift that has not started yet may be deleted; started shifts are history. If it replaced an earlier version
+ * (closing it), that version is reopened so the timetable has no gap.
+ */
 export async function deleteFutureShift(q: Queryable, id: number, today: string): Promise<StoreResult<ShiftView | null>> {
-  const { rows } = await q.query<{ id: number; campus_id: number; effective_from: string }>(
-    'select id, campus_id, effective_from::text as effective_from from campus_shifts where id = $1', [id],
+  const { rows } = await q.query<{ id: number; campus_id: number; effective_from: string; replaces_id?: number | null }>(
+    'select id, campus_id, effective_from::text as effective_from, replaces_id from campus_shifts where id = $1', [id],
   );
   const row = rows[0];
   if (!row) return failed('Shift not found');
@@ -134,6 +148,11 @@ export async function deleteFutureShift(q: Queryable, id: number, today: string)
   }
   const before = (await listShiftViews(q, row.campus_id)).find(s => s.id === id) ?? null;
   await q.query('delete from campus_shifts where id = $1', [id]);
+  if (row.replaces_id) {
+    await q.query(
+      `update campus_shifts set end_date = null where id = $1 and end_date = ($2::date - 1)`, [row.replaces_id, row.effective_from],
+    );
+  }
   return okay(before);
 }
 
@@ -142,6 +161,8 @@ export interface EmployeeRow {
   id: number; employeeCode: string; employeeName: string; designation: string | null; branch: string | null;
   status: string; mobileNumber: string | null; joiningDate: string | null; whatsapp: string | null; attendanceApplicable: boolean;
   reportsDuringVacations: boolean; hasRegistration: boolean; primaryCampusId: number | null; primaryCampusName: string | null; activeTemporary: number;
+  /** The shift group (timetable) the person follows today at their main campus, and whether that is a temporary swap. */
+  shiftGroupId: number | null; shiftName: string | null; shiftIsDefault: boolean; shiftTemporary: boolean;
 }
 
 export async function listEmployees(
@@ -157,6 +178,7 @@ export async function listEmployees(
     id: number; employee_code: string; employee_name: string; designation: string | null; branch: string | null;
     status: string; mobile_number: string | null; joining_date: string | null; whatsapp_e164: string | null; attendance_applicable: boolean;
     reports_during_vacations: boolean; has_registration: boolean; primary_campus_id: number | null; primary_campus_name: string | null; active_temporary: number;
+    shift_group_id: number | null; shift_name: string | null; shift_is_default: boolean | null; shift_temporary: boolean | null;
   }>(
     `select e.id, e.employee_code, e.employee_name, e.designation, e.branch, e.status::text as status, e.mobile_number,
             to_char(e.joining_date, 'YYYY-MM-DD') as joining_date,
@@ -166,7 +188,10 @@ export async function listEmployees(
             pc.id as primary_campus_id, pc.name as primary_campus_name,
             (select count(*) from employee_campus_assignments t
               where t.employee_id = e.id and t.kind = 'TEMPORARY'
-                and t.start_date <= $1::date and t.end_date >= $1::date)::int as active_temporary
+                and t.start_date <= $1::date and t.end_date >= $1::date)::int as active_temporary,
+            fg.id as shift_group_id, fg.name as shift_name, fg.is_default as shift_is_default,
+            exists (select 1 from employee_shift_assignments sa where sa.employee_id = e.id and sa.kind = 'TEMPORARY'
+                       and sa.start_date <= $1::date and sa.end_date >= $1::date and sa.group_id = fg.id) as shift_temporary
        from employees e
        left join attendance_employees ae on ae.employee_id = e.id
        left join lateral (
@@ -174,6 +199,9 @@ export async function listEmployees(
           where a.employee_id = e.id and a.kind = 'PRIMARY'
             and a.start_date <= $1::date and (a.end_date is null or a.end_date >= $1::date)
           order by a.start_date desc limit 1) pc on true
+       left join lateral (
+         select g.id, g.name, g.is_default from shift_groups g
+          where pc.id is not null and g.id = ${groupOf('e.id', 'pc.id', '$1::date')}) fg on true
       where ${filter(2, 3)}
       order by e.employee_name, e.id
       limit $4 offset $5`,
@@ -189,6 +217,7 @@ export async function listEmployees(
       branch: r.branch, status: r.status, mobileNumber: r.mobile_number, joiningDate: r.joining_date, whatsapp: r.whatsapp_e164,
       attendanceApplicable: r.attendance_applicable, reportsDuringVacations: r.reports_during_vacations, hasRegistration: r.has_registration,
       primaryCampusId: r.primary_campus_id, primaryCampusName: r.primary_campus_name, activeTemporary: r.active_temporary,
+      shiftGroupId: r.shift_group_id ?? null, shiftName: r.shift_name ?? null, shiftIsDefault: r.shift_is_default ?? true, shiftTemporary: r.shift_temporary ?? false,
     })),
   };
 }

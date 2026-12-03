@@ -1,4 +1,5 @@
 import type { Queryable } from './db';
+import { groupOf } from './shiftGroupSql';
 import type { ShiftRow } from './shift';
 
 // NOTE on types: the pg driver returns `date` as a JS Date and `numeric` as a string, so
@@ -131,15 +132,23 @@ export async function getCampus(q: Queryable, campusId: number): Promise<CampusR
     : null;
 }
 
-export async function getShifts(q: Queryable, campusId: number): Promise<ShiftRow[]> {
+/**
+ * The shifts that apply to one person at a campus. With an employee and a date, those of the shift group the person
+ * follows on that date (see shiftGroupSql); without them, those of the campus's default group.
+ */
+export async function getShifts(q: Queryable, campusId: number, employeeId: number | null = null, date: string | null = null): Promise<ShiftRow[]> {
+  const forPerson = employeeId !== null && date !== null;
+  const group = forPerson
+    ? groupOf('$2::int', '$1::int', '$3::date')
+    : '(select dg.id from shift_groups dg where dg.campus_id = $1::int and dg.is_default limit 1)';
   const { rows } = await q.query<{
     id: number; login_time: string; logout_time: string; grace_minutes: number;
-    weekdays: number[]; effective_from: string;
+    weekdays: number[]; effective_from: string; end_date: string | null;
   }>(
     `select id, login_time::text as login_time, logout_time::text as logout_time, grace_minutes,
-            weekdays, effective_from::text as effective_from
-       from campus_shifts where campus_id = $1`,
-    [campusId],
+            weekdays, effective_from::text as effective_from, end_date::text as end_date
+       from campus_shifts where campus_id = $1 and group_id = ${group}`,
+    forPerson ? [campusId, employeeId, date] : [campusId],
   );
   return rows.map(r => ({
     id: r.id,
@@ -148,5 +157,6 @@ export async function getShifts(q: Queryable, campusId: number): Promise<ShiftRo
     graceMinutes: r.grace_minutes,
     weekdays: r.weekdays.map(Number),
     effectiveFrom: r.effective_from,
+    endDate: r.end_date,
   }));
 }

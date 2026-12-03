@@ -194,7 +194,7 @@ test('campus update returns the before and after for the audit log, and rejects 
 test('shifts: a duplicate is refused, and only a shift that has not started can be deleted', async () => {
   const input = { loginTime: '09:00', logoutTime: '16:00', graceMinutes: 10, weekdays: [1, 2], effectiveFrom: '2026-04-01' };
   const dup = new FakeDb().on(/insert into campus_shifts/, () => { throw uniqueViolation(); });
-  assert.equal((await createShift(dup, 2, input, 1) as { error: string }).error, 'A shift with the same days and start date already exists');
+  assert.equal((await createShift(dup, 2, input, 1) as { error: string }).error, 'A shift with the same days and start date already exists in this shift group');
   const fk = new FakeDb().on(/insert into campus_shifts/, () => { throw Object.assign(new Error('fk'), { code: '23503' }); });
   assert.equal((await createShift(fk, 99, input, 1) as { error: string }).error, 'Campus not found');
 
@@ -205,7 +205,7 @@ test('shifts: a duplicate is refused, and only a shift that has not started can 
 
   const future = new FakeDb()
     .on(/from campus_shifts where id/, { rows: [{ id: 1, campus_id: 2, effective_from: '2026-04-01' }] })
-    .on(/from campus_shifts where campus_id/, { rows: [{ id: 1, campus_id: 2, login_time: '09:00:00', logout_time: '16:00:00', grace_minutes: 10, weekdays: [1], effective_from: '2026-04-01' }] });
+    .on(/from campus_shifts s join shift_groups g/, { rows: [{ id: 1, campus_id: 2, login_time: '09:00:00', logout_time: '16:00:00', grace_minutes: 10, weekdays: [1], effective_from: '2026-04-01', group_id: 1, group_name: 'Morning A', end_date: null }] });
   assert.ok((await deleteFutureShift(future, 1, '2026-03-02')).ok);
   assert.equal(future.where(/delete from campus_shifts/).length, 1);
   assert.deepEqual(await deleteFutureShift(new FakeDb().on(/from campus_shifts where id/, { rows: [] }), 9, '2026-03-02'), { ok: false, error: 'Shift not found' });

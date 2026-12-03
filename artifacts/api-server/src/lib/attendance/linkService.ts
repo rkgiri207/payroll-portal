@@ -247,7 +247,7 @@ export async function submitSelfie(
   let punctuality: 'ON_TIME' | 'LATE' | 'NO_SHIFT' | 'NOT_APPLICABLE' = 'NOT_APPLICABLE';
   let lateMinutes: number | null = null;
   if (record.eventType === 'IN') {
-    shift = pickShift(await getShifts(deps.pool, campus.id), ist.workDate, ist.weekday);
+    shift = pickShift(await getShifts(deps.pool, campus.id, record.employeeId, ist.workDate), ist.workDate, ist.weekday);
     const result = evaluatePunctuality(shift, ist.minuteOfDay);
     punctuality = result.punctuality;
     lateMinutes = result.lateMinutes;

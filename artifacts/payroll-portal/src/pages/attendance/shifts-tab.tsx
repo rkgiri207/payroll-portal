@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -17,16 +17,18 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
-import { adminDelete, adminGet, adminPost, describeWeekdays, shiftStatuses, todayIst, WEEKDAYS, type Campus, type Shift } from './api';
-import { errorText, keys, settingValue, useCampuses, useRefresh, useSettings } from './use-attendance';
+import { adminDelete, adminGet, adminPost, describeWeekdays, shiftStatuses, todayIst, WEEKDAYS, type Campus, type Shift, type ShiftGroup, type ShiftsReply } from './api';
+import { ShiftEditDialog } from './shift-edit';
+import { GroupBar } from './shift-groups-ui';
+import { errorText, keys, settingValue, useCampuses, useMe, useRefresh, useSettings } from './use-attendance';
 
 const PRESETS = [
   { label: 'Mon–Fri', days: [1, 2, 3, 4, 5] },
   { label: 'Mon–Sat', days: [1, 2, 3, 4, 5, 6] },
 ];
 
-function ShiftDialog(props: { campus: Campus; defaultGrace: number; onClose(): void }) {
-  const { campus, defaultGrace, onClose } = props;
+function ShiftDialog(props: { campus: Campus; defaultGrace: number; groupId: number | null; groupName: string | null; onClose(): void }) {
+  const { campus, defaultGrace, groupId, groupName, onClose } = props;
   const { toast } = useToast();
   const refresh = useRefresh();
   const [loginTime, setLoginTime] = useState('09:00');
@@ -38,10 +40,10 @@ function ShiftDialog(props: { campus: Campus; defaultGrace: number; onClose(): v
 
   const save = useMutation({
     mutationFn: () => adminPost(`/campuses/${campus.id}/shifts`, {
-      loginTime, logoutTime, graceMinutes: grace, weekdays: days, effectiveFrom: from,
+      loginTime, logoutTime, graceMinutes: grace, weekdays: days, effectiveFrom: from, groupId,
     }),
     onSuccess: () => {
-      refresh(keys.shifts(campus.id), keys.campuses);
+      refresh(keys.shifts(campus.id), keys.campuses, keys.shiftGroups(campus.id));
       toast({ title: 'Shift added' });
       onClose();
     },
@@ -54,7 +56,7 @@ function ShiftDialog(props: { campus: Campus; defaultGrace: number; onClose(): v
     <Dialog open onOpenChange={o => { if (!o) onClose(); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Add a shift for {campus.name}</DialogTitle>
+          <DialogTitle>Add a shift for {campus.name}{groupName ? `, ${groupName}` : ''}</DialogTitle>
           <DialogDescription>
             A shift applies from its start date. Changing a shift never changes attendance that is already recorded.
           </DialogDescription>
@@ -118,6 +120,9 @@ export function ShiftsTab() {
   const [campusId, setCampusId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const [toDelete, setToDelete] = useState<Shift | null>(null);
+  const [editing, setEditing] = useState<Shift | null>(null);
+  const me = useMe();
+  const isDirector = me.data?.role === 'DIRECTOR';
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -127,10 +132,18 @@ export function ShiftsTab() {
   const campus = campuses.data?.find(c => c.id === campusId) ?? null;
   const shifts = useQuery({
     queryKey: keys.shifts(campusId ?? 0),
-    queryFn: () => adminGet<{ shifts: Shift[]; today: string }>(`/campuses/${campusId}/shifts`),
+    queryFn: () => adminGet<ShiftsReply>(`/campuses/${campusId}/shifts`),
     enabled: campusId !== null, retry: false,
   });
-  const statuses = useMemo(() => shiftStatuses(shifts.data?.shifts ?? [], shifts.data?.today ?? todayIst()), [shifts.data]);
+  const groups = useQuery({
+    queryKey: keys.shiftGroups(campusId ?? 0), enabled: campusId !== null, retry: false,
+    queryFn: async () => (await adminGet<{ groups: ShiftGroup[] }>(`/campuses/${campusId}/shift-groups`)).groups,
+  });
+  const [groupId, setGroupId] = useState<number | null>(null);
+  // The chosen timetable; until one is chosen (or if it was deleted) the campus's default one.
+  const group = groups.data?.find(g => g.id === groupId) ?? groups.data?.find(g => g.isDefault) ?? null;
+  const shownShifts = useMemo(() => (shifts.data?.shifts ?? []).filter(s => !group || s.groupId === undefined || s.groupId === group.id), [shifts.data, group]);
+  const statuses = useMemo(() => shiftStatuses(shownShifts, shifts.data?.today ?? todayIst()), [shownShifts, shifts.data]);
   const defaultGrace = settingValue(settings.data, 'default_grace_minutes', 10);
 
   const remove = useMutation({
@@ -163,11 +176,16 @@ export function ShiftsTab() {
               </Select>
             </div>
 
+            {(groups.data?.length ?? 0) > 0 && campusId !== null && (
+              <GroupBar campusId={campusId} groups={groups.data!} selectedId={group?.id ?? null} onSelect={setGroupId} isDirector={isDirector}
+                onChanged={() => { refresh(keys.shiftGroups(campusId), keys.shifts(campusId), keys.campuses); setGroupId(null); }} />
+            )}
+
             {shifts.isLoading ? <Skeleton className="h-24 w-full" /> : shifts.isError ? (
               <Alert variant="destructive"><AlertDescription>{errorText(shifts.error)}</AlertDescription></Alert>
-            ) : (shifts.data?.shifts.length ?? 0) === 0 ? (
+            ) : shownShifts.length === 0 ? (
               <Alert><AlertDescription>
-                {campus?.name} has no shift yet. Until one is added, check-ins are recorded as &quot;no shift&quot; and flagged for review, never as late.
+                {group && !group.isDefault ? `${group.name} has no shift yet. Add its shift, then assign people to it from the Employees tab.` : `${campus?.name} has no shift yet.`} Until one is added, check-ins are recorded as &quot;no shift&quot; and flagged for review, never as late.
               </AlertDescription></Alert>
             ) : (
               <div className="overflow-x-auto">
@@ -179,7 +197,7 @@ export function ShiftsTab() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {shifts.data!.shifts.map(s => (
+                    {shownShifts.map(s => (
                       <TableRow key={s.id}>
                         <TableCell>{s.effectiveFrom}</TableCell>
                         <TableCell>{s.loginTime}</TableCell>
@@ -191,7 +209,12 @@ export function ShiftsTab() {
                             : statuses[s.id] === 'UPCOMING' ? <Badge variant="outline">Upcoming</Badge>
                               : <Badge variant="secondary">Replaced</Badge>}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          {isDirector && statuses[s.id] !== 'PAST' && (
+                            <Button variant="ghost" size="icon" aria-label={`Edit the shift from ${s.effectiveFrom}`} onClick={() => setEditing(s)}>
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                          )}
                           {statuses[s.id] === 'UPCOMING' && (
                             <Button variant="ghost" size="icon" aria-label="Remove this upcoming shift" onClick={() => { setDeleteError(null); setToDelete(s); }}>
                               <Trash2 className="h-4 w-4" />
@@ -205,13 +228,20 @@ export function ShiftsTab() {
               </div>
             )}
             <p className="text-xs text-muted-foreground">
-              To change a shift, add a new one with a later start date. Shifts that have started are kept as history and cannot be edited.
+              {isDirector
+                ? 'Use the pencil to change a shift. One that has not started is edited directly. One that has started is changed from a date you choose, and its old times stay for the dates before, so recorded attendance never changes.'
+                : 'Only the Director can change shift timings. To change a shift, add a new one with a later start date.'}
             </p>
           </>
         )}
       </CardContent>
 
-      {adding && campus && <ShiftDialog campus={campus} defaultGrace={defaultGrace} onClose={() => setAdding(false)} />}
+      {adding && campus && <ShiftDialog campus={campus} defaultGrace={defaultGrace} groupId={group?.id ?? null} groupName={group?.name ?? null} onClose={() => setAdding(false)} />}
+      {editing && campus && (
+        <ShiftEditDialog key={editing.id} campus={campus} shift={editing} lock={shifts.data?.locks?.[editing.id]} today={shifts.data?.today ?? todayIst()}
+          onClose={() => setEditing(null)}
+          onSaved={() => { refresh(keys.shifts(campusId ?? 0), keys.campuses); setEditing(null); }} />
+      )}
 
       <AlertDialog open={toDelete !== null} onOpenChange={o => { if (!o) setToDelete(null); }}>
         <AlertDialogContent>

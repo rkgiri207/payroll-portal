@@ -145,3 +145,12 @@ export function duplicateChoices(choices: Record<number, string>): number[] {
   }
   return [...dup];
 }
+
+// ── Bank details from an Excel sheet ───────────────────────────────────────────
+export const BANK_EXCEL_WORDS: Record<'READY' | 'CHECK' | 'INVALID' | 'UNKNOWN_CODE' | 'INACTIVE' | 'DUPLICATE', string> = {
+  READY: 'Ready', CHECK: 'Check the name', INVALID: 'Problem', UNKNOWN_CODE: 'Unknown code', INACTIVE: 'Inactive', DUPLICATE: 'Duplicate',
+};
+
+/** How many rows would be saved: the ready ones, plus the "check the name" ones the person has ticked. */
+export const excelSaveCount = (rows: { row: number; status: string }[], confirmed: Set<number>): number =>
+  rows.filter(r => r.status === 'READY' || (r.status === 'CHECK' && confirmed.has(r.row))).length;

@@ -120,3 +120,11 @@ export async function calcDownload(path: string, fallbackName: string): Promise<
   }
   return name;
 }
+
+// ── Bank details from an Excel sheet ───────────────────────────────────────────
+export type BankExcelStatus = 'READY' | 'CHECK' | 'INVALID' | 'UNKNOWN_CODE' | 'INACTIVE' | 'DUPLICATE';
+export interface BankExcelRow {
+  row: number; code: string; status: BankExcelStatus; problem: string | null; employeeId: number | null; employeeName: string | null;
+  sheetName: string | null; accountLast4: string | null; ifsc: string | null; replaces: boolean;
+}
+export interface BankExcelPreview { sheet: string; rows: BankExcelRow[]; ready: number; toCheck: number }

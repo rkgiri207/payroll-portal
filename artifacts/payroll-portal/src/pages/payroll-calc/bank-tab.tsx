@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileUp, Pencil, Search } from 'lucide-react';
+import { FileSpreadsheet, FileUp, Pencil, Search } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
 import { bankKeys, calcGet, calcPost, calcPut, errorText, type BankImportPreview, type BankRow } from './api';
+import { BankExcelDialog } from './bank-excel-dialog';
 import { accountProblem, bankMapping, BANK_STATUS_WORDS, duplicateChoices, fileToBase64, ifscProblem, maskedAccount } from './helpers';
 
 const SKIP = 'skip';
@@ -160,6 +161,7 @@ export function BankTab() {
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<BankRow | null>(null);
   const [importing, setImporting] = useState(false);
+  const [importingExcel, setImportingExcel] = useState(false);
   const rows = useQuery({ queryKey: bankKeys.bank, queryFn: async () => (await calcGet<{ rows: BankRow[] }>('/bank')).rows, retry: false });
 
   const shown = useMemo(() => {
@@ -175,7 +177,10 @@ export function BankTab() {
           <CardTitle className="text-lg">Bank details</CardTitle>
           <CardDescription>Used for the salary transfer (CBX) file. Only the Director can see this tab, and only the last four digits of an account number are ever shown.</CardDescription>
         </div>
-        <Button onClick={() => setImporting(true)}><FileUp className="mr-2 h-4 w-4" />Import from bank file</Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button onClick={() => setImportingExcel(true)} data-testid="import-bank-excel"><FileSpreadsheet className="mr-2 h-4 w-4" />Import from Excel</Button>
+          <Button variant="outline" onClick={() => setImporting(true)}><FileUp className="mr-2 h-4 w-4" />Import from bank file</Button>
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
         {missing > 0 && <Alert><AlertDescription>{missing} {missing === 1 ? 'person has' : 'people have'} no bank details yet and would be left out of the transfer file.</AlertDescription></Alert>}
@@ -205,6 +210,7 @@ export function BankTab() {
       </CardContent>
       {editing && <BankDialog key={editing.employeeId} row={editing} onClose={() => setEditing(null)} />}
       {importing && <ImportDialog onClose={() => setImporting(false)} />}
+      {importingExcel && <BankExcelDialog onClose={() => setImportingExcel(false)} />}
     </Card>
   );
 }

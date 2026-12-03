@@ -9,6 +9,7 @@ import {
   monthName, validateMonth, validatePatch, validateSalary, validateSettings,
 } from '../lib/payrollCalc/payrollCalcStore';
 import { createAuditLog } from '../lib/audit';
+import { commitBankRows, MAX_BANK_XLSX_BYTES, matchBankRows, parseBankWorkbook, publicRow } from '../lib/payrollCalc/bankExcel';
 import { buildDraftWorkbook, fileNameFor } from '../lib/payrollCalc/draftExcel';
 import { finaliseCheck, finaliseDraft } from '../lib/payrollCalc/finalise';
 import { cbxCheck, cbxFile, commitImport, listBank, previewImport, saveBank, validateBank } from '../lib/payrollCalc/bankStore';
@@ -235,6 +236,40 @@ router.post('/payroll-calc/bank/import/preview', directorOnly, handle(async (req
   const result = await previewImport(db, text);
   if (!result.ok) return bad(res, result.error);
   res.json(result.preview);
+}));
+
+/** An Excel sheet of bank details: Employee ID, Account Number and IFSC columns. Same safety as the text file import. */
+function readBankSheet(req: Request, res: Response) {
+  const file = (req.body as { file?: unknown } | undefined)?.file;
+  if (typeof file !== 'string' || file.length === 0) { bad(res, 'Choose an Excel file'); return null; }
+  if (file.length > MAX_BANK_XLSX_BYTES * 1.4) { bad(res, 'The file is too large'); return null; }
+  const parsed = parseBankWorkbook(Buffer.from(file, 'base64'));
+  if (!parsed.ok) { bad(res, parsed.error); return null; }
+  return parsed;
+}
+
+router.post('/payroll-calc/bank/excel/preview', directorOnly, handle(async (req, res) => {
+  const parsed = readBankSheet(req, res);
+  if (!parsed) return;
+  const rows = await matchBankRows(db, parsed.rows);
+  res.json({ sheet: parsed.sheet, rows: rows.map(publicRow), ready: rows.filter(r => r.status === 'READY').length, toCheck: rows.filter(r => r.status === 'CHECK').length });
+}));
+
+router.post('/payroll-calc/bank/excel/commit', directorOnly, handle(async (req, res) => {
+  const parsed = readBankSheet(req, res);
+  if (!parsed) return;
+  const confirm = (req.body as { confirmRows?: unknown }).confirmRows;
+  const confirmedRows = Array.isArray(confirm) ? confirm.map(Number).filter(n => Number.isInteger(n) && n > 0) : [];
+  const result = await withTransaction(db, async q => {
+    const rows = await matchBankRows(q, parsed.rows);
+    const done = await commitBankRows(q, rows, confirmedRows, actorOf(res).userId);
+    await writeAudit(q, {
+      actorType: 'USER', actorUserId: actorOf(res).userId, action: 'PAYROLL_BANK_IMPORTED_EXCEL', entityType: 'employee_bank_details',
+      newValue: { saved: done.saved, skipped: done.skipped, accounts: done.masked },
+    });
+    return done;
+  });
+  res.json({ saved: result.saved, skipped: result.skipped });
 }));
 
 router.post('/payroll-calc/bank/import/commit', directorOnly, handle(async (req, res) => {

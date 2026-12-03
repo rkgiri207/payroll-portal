@@ -233,3 +233,42 @@ test('an IFSC problem says what is wrong and never favours one bank', () => {
   assert.match(ifscProblem('SBIN1001234')!, /fifth character must be the digit zero/);
   for (const bank of ['SBIN0001234', 'ICIC0007203', 'UBIN0802565', 'BKID0008675', 'IOBA0000031', 'hdfc0000099']) assert.equal(ifscProblem(bank), null, bank);
 });
+
+// ── Bank details from an Excel sheet ───────────────────────────────────────────
+import { BankExcelTable } from './bank-excel-dialog';
+import { excelSaveCount } from './helpers';
+import type { BankExcelRow } from './api';
+
+const excelRow = (over: Partial<BankExcelRow>): BankExcelRow => ({
+  row: 2, code: 'S1', status: 'READY', problem: null, employeeId: 1, employeeName: 'Asha', sheetName: null, accountLast4: '0111', ifsc: 'SBIN0001234', replaces: false, ...over,
+});
+
+test('the Excel preview shows each row with a result, masks the account, and asks about names that differ', () => {
+  const rows = [
+    excelRow({}),
+    excelRow({ row: 3, code: 'S2', employeeName: 'Bala', accountLast4: '0222', replaces: true }),
+    excelRow({ row: 4, code: 'S3', status: 'CHECK', employeeName: 'Chitra', problem: 'The name in the sheet (X) is different from the name in the app (Chitra).' }),
+    excelRow({ row: 5, code: 'S4', status: 'INVALID', employeeName: null, accountLast4: null, ifsc: null, problem: 'Excel has changed this account number so it can no longer be read exactly.' }),
+    excelRow({ row: 6, code: 'ZZ', status: 'UNKNOWN_CODE', employeeName: null, problem: 'No employee has this code in the app.' }),
+  ];
+  const html = renderToStaticMarkup(<BankExcelTable rows={rows} confirmed={new Set([4])} onToggle={() => {}} />);
+  assert.ok(html.includes('XXXX0111') && html.includes('XXXX0222') && html.includes('SBIN0001234'));
+  assert.ok(html.includes('replaces the saved details'));
+  assert.ok(html.includes('Check the name') && html.includes('This is the right person') && html.includes('checked'), 'a row to check has a box, ticked here');
+  assert.equal((html.match(/This is the right person/g) ?? []).length, 1, 'only the row to check has the box');
+  assert.ok(html.includes('Excel has changed this account number') && html.includes('Unknown code'));
+  assert.ok(!/[0-9]{9,}/.test(html.replace(/SBIN0001234/g, '')), 'no long number (a full account) on the screen');
+});
+
+test('only ready rows and confirmed name checks are saved', () => {
+  const rows = [{ row: 2, status: 'READY' }, { row: 3, status: 'CHECK' }, { row: 4, status: 'CHECK' }, { row: 5, status: 'INVALID' }, { row: 6, status: 'DUPLICATE' }];
+  assert.equal(excelSaveCount(rows, new Set()), 1);
+  assert.equal(excelSaveCount(rows, new Set([3])), 2);
+  assert.equal(excelSaveCount(rows, new Set([3, 4, 5, 6])), 3, 'ticking a refused row does nothing');
+  assert.equal(excelSaveCount([], new Set()), 0);
+});
+
+test('the bank tab offers both imports: Excel and the bank\'s own text file', () => {
+  const html = withClient(c => c.setQueryData(bankKeys.bank, []), <BankTab />);
+  assert.ok(html.includes('data-testid="import-bank-excel"') && html.includes('Import from Excel') && html.includes('Import from bank file'));
+});

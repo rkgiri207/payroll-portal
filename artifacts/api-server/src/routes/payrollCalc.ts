@@ -5,7 +5,7 @@ import { resolveRole, type AttendanceRole } from '../lib/attendance/adminAccess'
 import { writeAudit } from '../lib/attendance/auditStore';
 import { asPoolLike, withTransaction } from '../lib/attendance/db';
 import {
-  discardDraft, generateDraft, getDraft, listDrafts, listSalary, loadSettings, saveSalary, saveSettings, updateLine,
+  addBackLine, discardDraft, generateDraft, getDraft, listDrafts, listSalary, loadSettings, saveSalary, saveSettings, removeLine, updateLine,
   monthName, validateMonth, validatePatch, validateSalary, validateSettings,
 } from '../lib/payrollCalc/payrollCalcStore';
 import { createAuditLog } from '../lib/audit';
@@ -14,6 +14,9 @@ import { buildDraftWorkbook, fileNameFor } from '../lib/payrollCalc/draftExcel';
 import { finaliseCheck, finaliseDraft } from '../lib/payrollCalc/finalise';
 import { cbxCheck, cbxFile, commitImport, listBank, previewImport, saveBank, validateBank } from '../lib/payrollCalc/bankStore';
 import { istParts } from '../lib/attendance/time';
+import { addExtras, changeExtra, validateAddExtras, validateAmount } from '../lib/payrollCalc/extraEarnings';
+import { getPanel, setLastWorkingDay, updateDetails, validateDetails } from '../lib/payrollCalc/employeePanel';
+import { applyIncrement, defaultIncrementMonth, listHistory, previewIncrement, validateIncrement } from '../lib/payrollCalc/salaryHistory';
 import { commitRows, matchRows, MAX_IMPORT_BYTES, parseSalaryWorkbook } from '../lib/payrollCalc/salaryImport';
 
 /**
@@ -157,6 +160,118 @@ router.patch('/payroll-calc/lines/:id', handle(async (req, res) => {
   const result = await updateLine(db, id, patch.value, patch.reason, actorOf(res).userId);
   if (!result.ok) return bad(res, result.error, result.status);
   res.json({ line: result.line, totals: result.totals });
+}));
+
+// ── Taking people off a month's sheet, and putting them back ──────────────────
+router.post('/payroll-calc/lines/:id/remove', directorOnly, handle(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return bad(res, 'Invalid line');
+  const reason = typeof (req.body as { reason?: unknown })?.reason === 'string' ? (req.body as { reason: string }).reason.trim() : '';
+  if (!reason) return bad(res, 'Say why this person is being taken off the sheet');
+  const result = await removeLine(db, { lineId: id, reason, userId: actorOf(res).userId });
+  if (!result.ok) return bad(res, result.error, result.status);
+  res.json({ ok: true });
+}));
+
+router.post('/payroll-calc/drafts/:id/add-back', directorOnly, handle(async (req, res) => {
+  const id = idOf(req.params.id);
+  const employeeId = idOf((req.body as { employeeId?: unknown })?.employeeId);
+  if (!id || !employeeId) return bad(res, 'Choose the person to add back');
+  const result = await addBackLine(db, { draftId: id, employeeId, userId: actorOf(res).userId });
+  if (!result.ok) return bad(res, result.error, result.status);
+  res.json({ ok: true });
+}));
+
+// ── Extra earnings: bonus, incentive, arrears, anything else, paid on top of the net pay ──
+router.post('/payroll-calc/extras', directorOnly, handle(async (req, res) => {
+  const input = validateAddExtras(req.body);
+  if (!input.ok) return bad(res, input.error);
+  const result = await addExtras(db, input.value, actorOf(res).userId);
+  if (!result.ok) return bad(res, result.error, result.status);
+  res.status(201).json({ added: result.added, replaced: result.replaced, total: result.total });
+}));
+
+router.put('/payroll-calc/extras/:id', directorOnly, handle(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return bad(res, 'Invalid earning');
+  const body = (req.body ?? {}) as { amount?: unknown; note?: unknown };
+  let amount: number | undefined;
+  if (body.amount !== undefined) {
+    const a = validateAmount(body.amount);
+    if (!a.ok) return bad(res, a.error);
+    amount = a.amount;
+  }
+  const note = body.note === undefined ? undefined : typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 200) : null;
+  if (amount === undefined && note === undefined) return bad(res, 'Nothing to change');
+  const result = await changeExtra(db, { id, userId: actorOf(res).userId, remove: false, amount, note });
+  if (!result.ok) return bad(res, result.error, result.status);
+  res.json({ ok: true });
+}));
+
+router.delete('/payroll-calc/extras/:id', directorOnly, handle(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return bad(res, 'Invalid earning');
+  const result = await changeExtra(db, { id, userId: actorOf(res).userId, remove: true });
+  if (!result.ok) return bad(res, result.error, result.status);
+  res.json({ ok: true });
+}));
+
+// ── One person, in full ────────────────────────────────────────────────────────
+router.get('/payroll-calc/lines/:id/employee', handle(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return bad(res, 'Invalid line');
+  const panel = await getPanel(db, id, actorOf(res).role === 'DIRECTOR');
+  if (!panel) return bad(res, 'Line not found', 404);
+  res.json(panel);
+}));
+
+router.patch('/payroll-calc/lines/:id/employee', directorOnly, handle(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return bad(res, 'Invalid line');
+  const patch = validateDetails(req.body, istParts(new Date()).workDate);
+  if (!patch.ok) return bad(res, patch.error);
+  const result = await updateDetails(db, { lineId: id, patch: patch.value, userId: actorOf(res).userId });
+  if (!result.ok) return bad(res, result.error, result.status);
+  res.json({ ok: true, changed: result.changed });
+}));
+
+/** Stop paying someone after a day (a leaver), or clear it with an empty date. */
+router.put('/payroll-calc/salary/:employeeId/last-working-day', directorOnly, handle(async (req, res) => {
+  const employeeId = idOf(req.params.employeeId);
+  if (!employeeId) return bad(res, 'Invalid employee');
+  const raw = (req.body as { date?: unknown })?.date;
+  const date = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+  const result = await withTransaction(db, q => setLastWorkingDay(q, employeeId, date, actorOf(res).userId));
+  if (!result.ok) return bad(res, result.error, result.status);
+  res.json({ ok: true });
+}));
+
+// ── Salary history and increments ─────────────────────────────────────────────
+router.get('/payroll-calc/salary/:employeeId/history', handle(async (req, res) => {
+  const employeeId = idOf(req.params.employeeId);
+  if (!employeeId) return bad(res, 'Invalid employee');
+  res.json({ history: await listHistory(db, employeeId) });
+}));
+
+router.get('/payroll-calc/increments/default-month', handle(async (_req, res) => {
+  res.json({ month: await defaultIncrementMonth(db, istParts(new Date()).workDate) });
+}));
+
+router.post('/payroll-calc/increments/preview', directorOnly, handle(async (req, res) => {
+  const input = validateIncrement(req.body);
+  if (!input.ok) return bad(res, input.error);
+  res.json(await previewIncrement(db, input.value, istParts(new Date())));
+}));
+
+router.post('/payroll-calc/increments', directorOnly, handle(async (req, res) => {
+  const input = validateIncrement(req.body);
+  if (!input.ok) return bad(res, input.error);
+  const result = await applyIncrement(db, { change: input.value, confirm: (req.body as { confirm?: unknown }).confirm === true, userId: actorOf(res).userId, now: istParts(new Date()) });
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error, blockers: result.blockers, warnings: result.warnings });
+    return;
+  }
+  res.status(201).json({ changed: result.changed, arrearsAdded: result.arrearsAdded });
 }));
 
 // ── Excel download and Finalise ───────────────────────────────────────────────

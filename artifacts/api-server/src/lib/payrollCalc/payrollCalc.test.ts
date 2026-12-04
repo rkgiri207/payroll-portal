@@ -120,3 +120,15 @@ test('days payable: full for everyone, pro-rated for someone who joined this mon
   assert.equal(daysPayableFor('2026-02-30', 2026, 2, 26), 26, 'not a real date counts as no joining date');
   assert.equal(daysPayableFor('garbage', 2026, 10, 26), 26);
 });
+
+test('days payable for a leaver: paid up to the last working day, and nothing after the month they left', () => {
+  assert.equal(daysPayableFor('2024-01-01', 2026, 10, 26, '2026-10-31'), 26, 'last day is the last day of the month: a full month');
+  assert.equal(daysPayableFor('2024-01-01', 2026, 10, 26, '2026-10-15'), 13, '15 of 31 days: 26 x 15 / 31 = 12.6, rounded to 13');
+  assert.equal(daysPayableFor('2024-01-01', 2026, 10, 26, '2026-10-01'), 1, 'one day worked');
+  assert.equal(daysPayableFor('2024-01-01', 2026, 10, 26, '2026-09-30'), null, 'left the month before: not paid');
+  assert.equal(daysPayableFor('2024-01-01', 2026, 10, 26, '2026-11-20'), 26, 'leaves next month: full pay this month');
+  assert.equal(daysPayableFor('2026-10-10', 2026, 10, 26, '2026-10-20'), 9, 'joined and left in the same month: 11 of 31 days = 9.2');
+  assert.equal(daysPayableFor('2026-10-20', 2026, 10, 26, '2026-10-10'), null, 'a last day before the joining day is not paid');
+  assert.equal(daysPayableFor('2024-01-01', 2026, 10, 26, 'garbage'), 26, 'not a real date counts as no date');
+  assert.equal(daysPayableFor('2024-01-01', 2026, 10, 26, null), 26);
+});

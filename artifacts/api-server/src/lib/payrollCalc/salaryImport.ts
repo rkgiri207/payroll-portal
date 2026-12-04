@@ -1,6 +1,8 @@
 import * as XLSX from 'xlsx';
 import type { Queryable } from '../attendance/db';
+import { istParts } from '../attendance/time';
 import { round2 } from './payrollCalc';
+import { setCurrentGross } from './salaryHistory';
 
 /**
  * Reads salary set-up from an Excel sheet laid out like the payroll workbook: a header row with
@@ -110,6 +112,7 @@ export async function commitRows(q: Queryable, matched: MatchedRow[], userId: nu
          esi_applicable = excluded.esi_applicable, updated_at = now(), updated_by = excluded.updated_by`,
       [r.employeeId, round2(r.monthlyGross!), r.pf, r.esi, userId],
     );
+    await setCurrentGross(q, r.employeeId, round2(r.monthlyGross!), istParts(new Date()).workDate);
     saved += 1;
   }
   return { saved, skipped: matched.length - saved };

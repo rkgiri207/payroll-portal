@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Download, FileSpreadsheet, Lock, Pencil, Play, TriangleAlert, Undo2 } from 'lucide-react';
+import { CheckCircle2, Download, FileSpreadsheet, Gift, Lock, Pencil, Play, TriangleAlert, Undo2 } from 'lucide-react';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -16,69 +16,16 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { useToast } from '@/hooks/use-toast';
 import { Link } from 'wouter';
 import { bankKeys, calcDownload, calcGet, calcKeys, calcPatch, calcPost, errorText, type CbxCheck, type DraftLine, type DraftListItem, type DraftView, type FinaliseCheck } from './api';
-import { daysText, editedText, editFormOf, monthLabel, patchFromForm, previousMonth, rupees, yearChoices, type EditForm } from './helpers';
+import { AddEarningDialog } from './add-earning-dialog';
+import { EmployeePanelDialog } from './employee-panel';
+import { daysText, editedText, extrasSummary, extrasTotal, monthLabel, payableOf, previousMonth, rupees, yearChoices } from './helpers';
+import { Checkbox } from '@/components/ui/checkbox';
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-function EditDialog({ line, onClose, onSaved }: { line: DraftLine; onClose(): void; onSaved(view: { line: DraftLine; totals: DraftView['totals'] }): void }) {
-  const { toast } = useToast();
-  const [form, setForm] = useState<EditForm>(editFormOf(line));
-  const [error, setError] = useState<string | null>(null);
-  const set = <K extends keyof EditForm>(key: K, value: EditForm[K]) => setForm(f => ({ ...f, [key]: value }));
-
-  const save = useMutation({
-    mutationFn: async () => {
-      const built = patchFromForm(form, line);
-      if (!built.ok) throw new Error(built.error);
-      return calcPatch<{ line: DraftLine; totals: DraftView['totals'] }>(`/lines/${line.id}`, built.patch);
-    },
-    onSuccess: result => { toast({ title: 'Saved', description: `${line.employeeName}: net pay is now ₹${rupees(result.line.net)}` }); onSaved(result); },
-    onError: e => setError(errorText(e)),
-  });
-
-  const field = (id: string, label: string, key: 'monthlyGross' | 'daysPayable' | 'workingDays' | 'lopDays' | 'otherDeductions', hint?: string) => (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Input id={id} inputMode="decimal" value={form[key]} onChange={e => set(key, e.target.value)} />
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-    </div>
-  );
-
-  return (
-    <Dialog open onOpenChange={o => { if (!o) onClose(); }}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{line.employeeName}</DialogTitle>
-          <DialogDescription>{line.employeeCode}. Change an input and every amount is worked out again.</DialogDescription>
-        </DialogHeader>
-        <form className="space-y-4" onSubmit={e => { e.preventDefault(); setError(null); save.mutate(); }}>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {field('e-gross', 'Monthly gross (₹)', 'monthlyGross')}
-            {field('e-days', 'Days payable', 'daysPayable', 'Out of the standard days')}
-            {field('e-working', 'Working days this month', 'workingDays', 'LOP per day = gross ÷ this')}
-            {field('e-lop', 'LOP days', 'lopDays', `From approved unpaid leave (${daysText(line.leaveLopDays)}) and lates (${line.lateCount} lates = ${daysText(line.lateLopDays)})`)}
-            {field('e-other', 'Other deductions (₹)', 'otherDeductions', 'Advance, recovery and so on')}
-          </div>
-          <div className="flex flex-wrap gap-6">
-            <div className="flex items-center gap-3"><Switch id="e-pf" checked={form.pfApplicable} onCheckedChange={v => set('pfApplicable', v)} /><Label htmlFor="e-pf">PF applies</Label></div>
-            <div className="flex items-center gap-3"><Switch id="e-esi" checked={form.esiApplicable} onCheckedChange={v => set('esiApplicable', v)} /><Label htmlFor="e-esi">ESI applies</Label></div>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="e-reason">Reason (optional, kept in the audit log)</Label>
-            <Input id="e-reason" value={form.reason} onChange={e => set('reason', e.target.value)} maxLength={300} />
-          </div>
-          {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save and recalculate'}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-export function SheetTable({ view, canEdit, onEdit }: { view: DraftView; canEdit: boolean; onEdit(line: DraftLine): void }) {
+export function SheetTable({ view, canEdit, onEdit, selectable = false, selected, onToggle }: {
+  view: DraftView; canEdit: boolean; onEdit(line: DraftLine): void; selectable?: boolean; selected?: Set<number>; onToggle?(employeeId: number, on: boolean): void;
+}) {
   const t = view.totals;
   const deductions = Math.round((t.lop + t.pfEmployee + t.pfEmployer + t.esiEmployee + t.esiEmployer + t.pt + t.otherDeductions) * 100) / 100;
   return (
@@ -86,6 +33,7 @@ export function SheetTable({ view, canEdit, onEdit }: { view: DraftView; canEdit
       <Table>
         <TableHeader>
           <TableRow>
+            {selectable && <TableHead className="w-10"><span className="sr-only">Choose</span></TableHead>}
             <TableHead className="sticky left-0 z-10 bg-background">Employee</TableHead>
             <TableHead className="text-right">Gross</TableHead>
             <TableHead className="text-right">Days paid</TableHead>
@@ -99,12 +47,17 @@ export function SheetTable({ view, canEdit, onEdit }: { view: DraftView; canEdit
             <TableHead className="text-right">PT</TableHead>
             <TableHead className="text-right">Other</TableHead>
             <TableHead className="text-right">Net pay</TableHead>
+            <TableHead className="text-right">Extra earnings</TableHead>
+            <TableHead className="text-right">To pay</TableHead>
             {canEdit && <TableHead className="w-12" />}
           </TableRow>
         </TableHeader>
         <TableBody>
           {view.lines.map(l => (
             <TableRow key={l.id}>
+              {selectable && (
+                <TableCell><Checkbox checked={selected?.has(l.employeeId) ?? false} onCheckedChange={v => onToggle?.(l.employeeId, v === true)} aria-label={`Choose ${l.employeeName}`} /></TableCell>
+              )}
               <TableCell className="sticky left-0 z-10 bg-background">
                 <div className="font-medium">{l.employeeName}</div>
                 <div className="text-xs text-muted-foreground">
@@ -125,6 +78,8 @@ export function SheetTable({ view, canEdit, onEdit }: { view: DraftView; canEdit
               <TableCell className="text-right tabular-nums">{rupees(l.pt)}</TableCell>
               <TableCell className="text-right tabular-nums">{rupees(l.otherDeductions)}</TableCell>
               <TableCell className={`text-right font-semibold tabular-nums ${l.net < 0 ? 'text-destructive' : ''}`}>{rupees(l.net)}</TableCell>
+              <TableCell className="text-right tabular-nums" title={extrasSummary(l.extras)}>{(l.extras ?? []).length > 0 ? rupees(extrasTotal(l.extras)) : '—'}</TableCell>
+              <TableCell className="text-right font-semibold tabular-nums">{rupees(payableOf(l))}</TableCell>
               {canEdit && (
                 <TableCell><Button variant="ghost" size="icon" aria-label={`Edit ${l.employeeName}`} onClick={() => onEdit(l)}><Pencil className="h-4 w-4" /></Button></TableCell>
               )}
@@ -133,6 +88,7 @@ export function SheetTable({ view, canEdit, onEdit }: { view: DraftView; canEdit
         </TableBody>
         <TableFooter>
           <TableRow>
+            {selectable && <TableCell />}
             <TableCell className="sticky left-0 bg-muted font-semibold">Total ({t.people} people)</TableCell>
             <TableCell className="text-right tabular-nums">{rupees(t.gross)}</TableCell>
             <TableCell /><TableCell /><TableCell />
@@ -144,6 +100,8 @@ export function SheetTable({ view, canEdit, onEdit }: { view: DraftView; canEdit
             <TableCell className="text-right tabular-nums">{rupees(t.pt)}</TableCell>
             <TableCell className="text-right tabular-nums">{rupees(t.otherDeductions)}</TableCell>
             <TableCell className="text-right font-semibold tabular-nums" title={`Total deductions ${rupees(deductions)}`}>{rupees(t.net)}</TableCell>
+            <TableCell className="text-right tabular-nums">{rupees(t.extras ?? 0)}</TableCell>
+            <TableCell className="text-right font-semibold tabular-nums">{rupees(t.payable ?? t.net)}</TableCell>
             {canEdit && <TableCell />}
           </TableRow>
         </TableFooter>
@@ -256,6 +214,8 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
   const [month, setMonth] = useState(start.month);
   const [year, setYear] = useState(start.year);
   const [editing, setEditing] = useState<DraftLine | null>(null);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [earning, setEarning] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [finalising, setFinalising] = useState(false);
@@ -295,11 +255,20 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
   });
   const isOpen = view.data?.draft.status === 'DRAFT';
   const isDirector = role === 'DIRECTOR';
-  const onSaved = (r: { line: DraftLine; totals: DraftView['totals'] }) => {
-    if (current) void client.invalidateQueries({ queryKey: bankKeys.cbx(current.id) });
-    if (current) client.setQueryData<DraftView>(calcKeys.draft(current.id), old => old && { ...old, totals: r.totals, lines: old.lines.map(l => (l.id === r.line.id ? r.line : l)) });
-    setEditing(null);
+  // After any change to a person, an earning or the sheet: read the sheet, the bank-file check and the list again.
+  const refreshSheet = () => {
+    if (!current) return;
+    void client.invalidateQueries({ queryKey: calcKeys.draft(current.id) });
+    void client.invalidateQueries({ queryKey: calcKeys.drafts });
+    void client.invalidateQueries({ queryKey: bankKeys.cbx(current.id) });
   };
+  const addBack = useMutation({
+    mutationFn: (employeeId: number) => calcPost(`/drafts/${current!.id}/add-back`, { employeeId }),
+    onSuccess: () => { toast({ title: 'Added back to the sheet' }); refreshSheet(); },
+    onError: e => setError(errorText(e)),
+  });
+  const toggle = (employeeId: number, on: boolean) => setSelected(prev => { const next = new Set(prev); if (on) next.add(employeeId); else next.delete(employeeId); return next; });
+  const chosen = (view.data?.lines ?? []).filter(l => selected.has(l.employeeId));
 
   return (
     <div className="space-y-4">
@@ -339,6 +308,12 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
               <FileSpreadsheet className="mr-2 h-4 w-4" />{excel.isPending ? 'Preparing…' : 'Download Excel'}
             </Button>
           )}
+          {isDirector && isOpen && chosen.length > 0 && (
+            <>
+              <Button variant="ghost" onClick={() => setSelected(new Set())}>Clear ({chosen.length})</Button>
+              <Button variant="secondary" onClick={() => setEarning(true)} data-testid="add-earning"><Gift className="mr-2 h-4 w-4" />Add earning ({chosen.length})</Button>
+            </>
+          )}
           {isDirector && isOpen && view.data && view.data.lines.length > 0 && (
             <Button variant="secondary" onClick={() => setFinalising(true)} data-testid="finalise-payroll"><Lock className="mr-2 h-4 w-4" />Finalise payroll</Button>
           )}
@@ -362,6 +337,7 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
               ['Total gross', `₹${rupees(view.data.totals.gross)}`],
               ['Total deductions', `₹${rupees(Math.round((view.data.totals.lop + view.data.totals.pfEmployee + view.data.totals.pfEmployer + view.data.totals.esiEmployee + view.data.totals.esiEmployer + view.data.totals.pt + view.data.totals.otherDeductions) * 100) / 100)}`],
               ['Net pay', `₹${rupees(view.data.totals.net)}`],
+              ...((view.data.totals.extras ?? 0) > 0 ? [['Extra earnings (after net)', `₹${rupees(view.data.totals.extras ?? 0)}`], ['Total to pay', `₹${rupees(view.data.totals.payable ?? view.data.totals.net)}`]] : []),
             ].map(([label, value]) => (
               <Card key={label}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="text-xl font-semibold tabular-nums">{value}</p></CardContent></Card>
             ))}
@@ -384,7 +360,7 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
             <CardContent>
               {view.data.lines.length === 0
                 ? <p className="py-6 text-center text-sm text-muted-foreground">Nobody has a salary set-up yet. Add salaries in the Salary set-up tab, then generate again.</p>
-                : <SheetTable view={view.data} canEdit={isOpen} onEdit={setEditing} />}
+                : <SheetTable view={view.data} canEdit={isOpen} onEdit={setEditing} selectable={isDirector && isOpen} selected={selected} onToggle={toggle} />}
             </CardContent>
           </Card>
 
@@ -405,7 +381,16 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
             <Card>
               <CardHeader><CardTitle className="text-base">Not on this sheet</CardTitle><CardDescription>These people were left out, and why.</CardDescription></CardHeader>
               <CardContent>
-                <ul className="space-y-1 text-sm">{view.data.draft.skipped.map(s => <li key={s.employeeCode}>{s.employeeName} <span className="text-muted-foreground">({s.employeeCode}): {s.reason}</span></li>)}</ul>
+                <ul className="space-y-1 text-sm">
+                  {view.data.draft.skipped.map(s => (
+                    <li key={s.employeeCode} className="flex flex-wrap items-center gap-2">
+                      <span>{s.employeeName} <span className="text-muted-foreground">({s.employeeCode}): {s.reason}</span></span>
+                      {isDirector && isOpen && s.removed && s.employeeId !== undefined && (
+                        <Button size="sm" variant="outline" disabled={addBack.isPending} onClick={() => { setError(null); addBack.mutate(s.employeeId!); }} data-testid="add-back">Add back</Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
               </CardContent>
             </Card>
           )}
@@ -420,7 +405,11 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
             void client.invalidateQueries({ queryKey: calcKeys.draft(current.id) });
           }} />
       )}
-      {editing && <EditDialog key={editing.id} line={editing} onClose={() => setEditing(null)} onSaved={onSaved} />}
+      {editing && <EmployeePanelDialog key={editing.id} line={editing} role={role} onClose={() => setEditing(null)} onChanged={refreshSheet} />}
+      {earning && view.data && chosen.length > 0 && (
+        <AddEarningDialog month={view.data.draft.payMonth} year={view.data.draft.payYear} people={chosen} onClose={() => setEarning(false)}
+          onDone={() => { setEarning(false); setSelected(new Set()); refreshSheet(); }} />
+      )}
 
       <AlertDialog open={confirmReplace} onOpenChange={setConfirmReplace}>
         <AlertDialogContent>

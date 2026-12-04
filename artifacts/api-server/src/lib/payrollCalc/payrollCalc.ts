@@ -95,20 +95,38 @@ export function lateLopDays(lateCount: number, s: Pick<CalcSettings, 'latesPerDe
 
 const daysInMonth = (year: number, month: number): number => new Date(Date.UTC(year, month, 0)).getUTCDate();
 
-/**
- * Days payable: the standard days for everyone, except someone who joined during the month, who is paid
- * for the share of the month they were employed (rounded to a whole day). A date that is not a real date
- * counts as no joining date. Someone who joins after the month is not paid for it (null).
- */
-export function daysPayableFor(joiningDate: string | null, year: number, month: number, standardDays: number): number | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(joiningDate ?? '');
-  if (!match) return standardDays;
+function parseDay(value: string | null): { key: number; day: number } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '');
+  if (!match) return null;
   const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  if (m < 1 || m > 12 || d < 1 || d > daysInMonth(y, m)) return standardDays;
-  const joined = y * 12 + m;
+  if (m < 1 || m > 12 || d < 1 || d > daysInMonth(y, m)) return null;
+  return { key: y * 12 + m, day: d };
+}
+
+/**
+ * Days payable: the standard days for everyone, except someone who joined or left during the month, who is paid for the
+ * share of the month they were employed (the days from the joining date to the last working day, rounded to a whole
+ * day). A date that is not a real date counts as no date. Someone who joins after the month, or whose last working day
+ * was before it, is not paid for it (null).
+ */
+export function daysPayableFor(
+  joiningDate: string | null, year: number, month: number, standardDays: number, lastWorkingDay: string | null = null,
+): number | null {
   const target = year * 12 + month;
-  if (joined < target) return standardDays;
-  if (joined > target) return null;
   const length = daysInMonth(year, month);
-  return Math.round((standardDays * (length - d + 1)) / length);
+  let first = 1;
+  let last = length;
+  const joined = parseDay(joiningDate);
+  if (joined) {
+    if (joined.key > target) return null;
+    if (joined.key === target) first = joined.day;
+  }
+  const left = parseDay(lastWorkingDay);
+  if (left) {
+    if (left.key < target) return null;
+    if (left.key === target) last = left.day;
+  }
+  if (last < first) return null;
+  if (first === 1 && last === length) return standardDays;
+  return Math.round((standardDays * (last - first + 1)) / length);
 }

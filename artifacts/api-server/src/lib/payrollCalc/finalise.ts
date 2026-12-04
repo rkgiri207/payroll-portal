@@ -3,6 +3,7 @@ import { withTransaction, AbortTransaction, type PoolLike, type Queryable } from
 import { validateIndianMobile } from '../mobileValidator';
 import { round2 } from './payrollCalc';
 import { monthName, type DraftLine } from './payrollCalcStore';
+import { extrasTotal, listExtras } from './extraEarnings';
 
 /**
  * Finalise: turn an open draft into an ordinary payroll run, in exactly the shape an Excel upload produces,
@@ -36,7 +37,8 @@ export function recordFromLine(l: DraftLine, e: EmployeeFacts): RecordValues {
     basic: money(l.basic), da: money(l.da), hra: money(l.hra), otherEarnings: null, grossSalary: money(l.gross),
     pfEmployee: money(l.pfEmployee), pfEmployer: money(l.pfEmployer), esiEmployee: money(l.esiEmployee), esiEmployer: money(l.esiEmployer),
     pt: money(l.pt), lop: money(l.lop), otherDeductions: money(l.otherDeductions), netSalary: money(l.net),
-    additionalComponents: { [TRAVEL_LABEL]: money(l.otherEarnings) },
+    // Bonus, incentive, arrears and so on: the payslip prints these as 'added after net pay'; the net itself is unchanged.
+    additionalComponents: { [TRAVEL_LABEL]: money(l.otherEarnings), ...Object.fromEntries((l.extras ?? []).map(x => [x.label, money(x.amount)])) },
   };
 }
 
@@ -77,6 +79,8 @@ async function load(q: Queryable, draftId: number, lock: boolean): Promise<Loade
     basic: r.basic, da: r.da, hra: r.hra, otherEarnings: r.other_earnings, gross: r.gross, pfEmployee: r.pf_employee, pfEmployer: r.pf_employer,
     esiEmployee: r.esi_employee, esiEmployer: r.esi_employer, pt: r.pt, lop: r.lop, otherDeductions: r.other_deductions, net: r.net, warnings: r.warnings,
   })) as unknown as DraftLine[];
+  const extras = await listExtras(q, d.pay_month, d.pay_year);
+  for (const l of lines) l.extras = extras.filter(x => x.employeeId === l.employeeId);
   return { draft: { id: d.id, month: d.pay_month, year: d.pay_year, status: d.status }, lines };
 }
 
@@ -99,6 +103,8 @@ async function assess(q: Queryable, data: Loaded): Promise<FinaliseCheck> {
   const noMobile = lines.length === 0 ? 0 : (await q.query<{ n: number }>(
     `select count(*)::int as n from employees where id = any($1::int[]) and nullif(btrim(coalesce(mobile_number, '')), '') is null`, [lines.map(l => l.employeeId)])).rows[0]!.n;
   if (noMobile > 0) notes.push(`${noMobile} ${noMobile === 1 ? 'person has' : 'people have'} no mobile number, so their payslip cannot be sent on WhatsApp.`);
+  const withExtras = lines.filter(l => (l.extras ?? []).length > 0);
+  if (withExtras.length > 0) notes.push(`${withExtras.length} ${withExtras.length === 1 ? 'person has' : 'people have'} extra earnings (${round2(withExtras.reduce((s, l) => s + extrasTotal(l.extras ?? []), 0)).toFixed(2)} in all). They are shown on the payslip as added after net pay, and the net pay itself is not changed.`);
   const warned = lines.filter(l => l.warnings.length > 0).length;
   if (warned > 0) notes.push(`${warned} lines still carry a note on the sheet.`);
   const totals = runTotals(lines);

@@ -154,3 +154,50 @@ export const BANK_EXCEL_WORDS: Record<'READY' | 'CHECK' | 'INVALID' | 'UNKNOWN_C
 /** How many rows would be saved: the ready ones, plus the "check the name" ones the person has ticked. */
 export const excelSaveCount = (rows: { row: number; status: string }[], confirmed: Set<number>): number =>
   rows.filter(r => r.status === 'READY' || (r.status === 'CHECK' && confirmed.has(r.row))).length;
+
+// ── Extra earnings ─────────────────────────────────────────────────────────────
+export const EARNING_SUGGESTIONS = ['Bonus', 'Incentive', 'Arrears', 'Diwali bonus', 'Allowance'];
+
+/** The amount each ticked person gets: the same figure for everyone, then any person's own figure on top. */
+export function earningAmounts(
+  ids: number[], sameAmount: string, own: Record<number, string>,
+): { ok: true; amounts: { employeeId: number; amount: number }[] } | { ok: false; error: string } {
+  const amounts: { employeeId: number; amount: number }[] = [];
+  for (const employeeId of ids) {
+    const text = (own[employeeId] ?? sameAmount).trim();
+    const n = Number(text);
+    if (text === '' || !Number.isFinite(n) || n <= 0) return { ok: false, error: 'Every person needs an amount of more than 0.' };
+    amounts.push({ employeeId, amount: Math.round(n * 100) / 100 });
+  }
+  return { ok: true, amounts };
+}
+
+/** What a person is paid: net pay plus the extras. */
+export const payableOf = (l: { net: number; payable?: number }): number => l.payable ?? l.net;
+
+export const extrasSummary = (extras: { label: string; amount: number }[] | undefined): string =>
+  (extras ?? []).map(e => `${e.label} ₹${rupees(e.amount)}`).join(', ');
+
+// ── Increments ─────────────────────────────────────────────────────────────────
+export interface IncrementForm { mode: 'PERCENT' | 'NEW_AMOUNT'; value: string; month: string; round: string; arrears: boolean; arrearsMonth: number; arrearsYear: number; note: string }
+
+export function incrementBody(f: IncrementForm, employeeIds: number[]): { ok: true; body: Record<string, unknown> } | { ok: false; error: string } {
+  const value = Number(f.value);
+  if (f.value.trim() === '' || !Number.isFinite(value) || value <= 0) return { ok: false, error: f.mode === 'PERCENT' ? 'Enter the percentage, for example 8' : 'Enter the new monthly salary' };
+  if (!/^\d{4}-\d{2}$/.test(f.month)) return { ok: false, error: 'Choose the month the increment starts from' };
+  return { ok: true, body: {
+    employeeIds, mode: f.mode, value, effectiveMonth: f.month, round: Number(f.round),
+    arrears: f.arrears ? { month: f.arrearsMonth, year: f.arrearsYear } : null, note: f.note.trim() || null,
+  } };
+}
+
+export const monthInput = (month: number, year: number): string => `${year}-${String(month).padStart(2, '0')}`;
+
+/** "2026-06" as "June 2026". */
+export function monthWords(value: string): string {
+  const [y, m] = value.split('-').map(Number);
+  return y && m ? monthLabel(m, y) : value;
+}
+
+export const extrasTotal = (extras: { amount: number }[] | undefined): number =>
+  Math.round((extras ?? []).reduce((s, e) => s + e.amount, 0) * 100) / 100;

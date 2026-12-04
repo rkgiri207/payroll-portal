@@ -1,10 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileUp, Pencil, Search } from 'lucide-react';
+import { FileUp, Pencil, Search, TrendingUp } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { IncrementDialog } from './increment-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -38,7 +40,7 @@ function SalaryDialog({ row, onClose }: { row: SalaryRow; onClose(): void }) {
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{row.employeeName}</DialogTitle>
-          <DialogDescription>{row.employeeCode}. Used the next time payroll is generated; sheets already made are not changed.</DialogDescription>
+          <DialogDescription>{row.employeeCode}. This corrects the salary in force now (a typing mistake). For a raise, tick the person and use Add increment, which keeps the old salary for earlier months.</DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={e => { e.preventDefault(); setError(null); save.mutate(); }}>
           <div className="space-y-1.5">
@@ -140,6 +142,10 @@ export function SalaryTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<SalaryRow | null>(null);
   const [importing, setImporting] = useState(false);
+  const [picked, setPicked] = useState<Map<number, SalaryRow>>(new Map());
+  const [incrementing, setIncrementing] = useState(false);
+  const client = useQueryClient();
+  const toggle = (r: SalaryRow, on: boolean) => setPicked(prev => { const next = new Map(prev); if (on) next.set(r.employeeId, r); else next.delete(r.employeeId); return next; });
   const rows = useQuery({ queryKey: calcKeys.salary, queryFn: async () => (await calcGet<{ rows: SalaryRow[] }>('/salary')).rows, retry: false });
   const isDirector = role === 'DIRECTOR';
 
@@ -156,7 +162,17 @@ export function SalaryTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
           <CardTitle className="text-lg">Salary set-up</CardTitle>
           <CardDescription>Each person&apos;s monthly gross, and whether PF and ESI apply. Everyone with a salary here is paid when payroll is generated.</CardDescription>
         </div>
-        {isDirector && <Button onClick={() => setImporting(true)}><FileUp className="mr-2 h-4 w-4" />Import from Excel</Button>}
+        {isDirector && (
+          <div className="flex flex-wrap justify-end gap-2">
+            {picked.size > 0 && (
+              <>
+                <Button variant="ghost" onClick={() => setPicked(new Map())}>Clear ({picked.size})</Button>
+                <Button variant="secondary" onClick={() => setIncrementing(true)} data-testid="add-increments"><TrendingUp className="mr-2 h-4 w-4" />Add increment ({picked.size})</Button>
+              </>
+            )}
+            <Button onClick={() => setImporting(true)}><FileUp className="mr-2 h-4 w-4" />Import from Excel</Button>
+          </div>
+        )}
       </CardHeader>
       <CardContent className="space-y-4">
         {missing > 0 && <Alert><AlertDescription>{missing} active {missing === 1 ? 'person has' : 'people have'} no salary yet and will be left out of the payroll.</AlertDescription></Alert>}
@@ -169,11 +185,12 @@ export function SalaryTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
         ) : (
           <div className="overflow-x-auto">
             <Table>
-              <TableHeader><TableRow><TableHead>Employee</TableHead><TableHead className="text-right">Monthly gross</TableHead><TableHead>PF</TableHead><TableHead>ESI</TableHead>{isDirector && <TableHead className="w-12" />}</TableRow></TableHeader>
+              <TableHeader><TableRow>{isDirector && <TableHead className="w-10"><span className="sr-only">Choose</span></TableHead>}<TableHead>Employee</TableHead><TableHead className="text-right">Monthly gross</TableHead><TableHead>PF</TableHead><TableHead>ESI</TableHead>{isDirector && <TableHead className="w-12" />}</TableRow></TableHeader>
               <TableBody>
                 {shown.map(r => (
                   <TableRow key={r.employeeId}>
-                    <TableCell><div className="font-medium">{r.employeeName}{r.status !== 'ACTIVE' && <Badge variant="secondary" className="ml-2">Inactive</Badge>}</div><div className="text-xs text-muted-foreground">{r.employeeCode}{r.branch ? ` · ${r.branch}` : ''}</div></TableCell>
+                    {isDirector && <TableCell><Checkbox checked={picked.has(r.employeeId)} disabled={r.monthlyGross === null} onCheckedChange={v => toggle(r, v === true)} aria-label={`Choose ${r.employeeName} for an increment`} /></TableCell>}
+                    <TableCell><div className="font-medium">{r.employeeName}{r.status !== 'ACTIVE' && <Badge variant="secondary" className="ml-2">Inactive</Badge>}{r.lastWorkingDay && <Badge variant="outline" className="ml-2" title="Paid up to this day, then left off the payroll">Stops paying after {r.lastWorkingDay}</Badge>}</div><div className="text-xs text-muted-foreground">{r.employeeCode}{r.branch ? ` · ${r.branch}` : ''}</div></TableCell>
                     <TableCell className="text-right tabular-nums">{r.monthlyGross === null ? <Badge variant="destructive">Not set</Badge> : rupees(r.monthlyGross)}</TableCell>
                     <TableCell>{r.pfApplicable === null ? '—' : r.pfApplicable ? 'Yes' : 'No'}</TableCell>
                     <TableCell>{r.esiApplicable === null ? '—' : r.esiApplicable ? 'Yes' : 'No'}</TableCell>
@@ -187,6 +204,10 @@ export function SalaryTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
       </CardContent>
       {editing && <SalaryDialog key={editing.employeeId} row={editing} onClose={() => setEditing(null)} />}
       {importing && <ImportDialog onClose={() => setImporting(false)} />}
+      {incrementing && picked.size > 0 && (
+        <IncrementDialog people={[...picked.values()].map(r => ({ employeeId: r.employeeId, name: r.employeeName }))} onClose={() => setIncrementing(false)}
+          onDone={() => { setIncrementing(false); setPicked(new Map()); void client.invalidateQueries({ queryKey: calcKeys.salary }); void client.invalidateQueries({ queryKey: ['payroll-calc'] }); }} />
+      )}
     </Card>
   );
 }

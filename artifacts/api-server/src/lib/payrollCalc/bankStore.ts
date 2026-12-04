@@ -135,7 +135,11 @@ async function payRows(q: Queryable, draftId: number): Promise<{ status: string;
   const head = await q.query<{ status: string }>(`select status from payroll_drafts where id = $1`, [draftId]);
   if (!head.rows[0]) return null;
   const { rows } = await q.query<PayRow>(
-    `select l.id, l.employee_code, l.employee_name, l.net::float8 as net, b.account_number, b.ifsc
+    // "net" here is what is PAID: the net pay plus any extra earnings (bonus, incentive, arrears) for the month.
+    `select l.id, l.employee_code, l.employee_name,
+            (l.net + coalesce((select sum(x.amount) from payroll_extra_earnings x join payroll_drafts d on d.id = l.draft_id
+                                where x.employee_id = l.employee_id and x.pay_month = d.pay_month and x.pay_year = d.pay_year), 0))::float8 as net,
+            b.account_number, b.ifsc
        from payroll_draft_lines l left join employee_bank_details b on b.employee_id = l.employee_id
       where l.draft_id = $1 order by l.employee_name, l.id`, [draftId]);
   return { status: head.rows[0].status, rows };

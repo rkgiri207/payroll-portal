@@ -76,7 +76,7 @@ const view = (lines: DraftLine[], status = 'DRAFT'): DraftView => ({
 
 test('the Excel file has the workbook layout on sheet one and the extras on later sheets', () => {
   const book = XLSX.read(buildDraftWorkbook(view([line()]), new Map([[1, '9849136605']])), { type: 'buffer' });
-  assert.deepEqual(book.SheetNames, ['Payroll October 2026', 'Summary', 'LOP details', 'Rules used']);
+  assert.deepEqual(book.SheetNames, ['Payroll October 2026', 'Summary', 'LOP details', 'Extra earnings', 'Rules used']);
   const grid = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets['Payroll October 2026']!, { header: 1 });
   assert.deepEqual(grid[0], [...SHEET_HEADERS]);
   assert.equal(SHEET_HEADERS.length, 23);
@@ -96,4 +96,24 @@ test('names that start like a formula are made safe in the Excel file', () => {
   const grid = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets['Payroll October 2026']!, { header: 1 });
   assert.equal(grid[1]![1], "'=1+1");
   assert.equal(grid[1]![3], "'@x");
+});
+
+test('extra earnings go onto the record by name, the net is untouched, and the existing payslip renderer still makes a valid PDF', async () => {
+  const withExtras = line({ extras: [{ id: 1, employeeId: 1, label: 'Bonus', amount: 2000, note: null }, { id: 2, employeeId: 1, label: 'Increment arrears', amount: 10000.5, note: 'from June' }], payable: 27126.86 });
+  const r = recordFromLine(withExtras, { designation: 'Teacher', email: null, mobile: '9849136605', joiningDate: '2024-01-01' });
+  assert.deepEqual(r.additionalComponents, { [TRAVEL_LABEL]: '4000.00', Bonus: '2000.00', 'Increment arrears': '10000.50' });
+  assert.equal(r.netSalary, '15126.36', 'the net salary does not include the extras: the payslip adds them "after net pay"');
+  assert.equal(r.otherEarnings, null);
+  assert.deepEqual(recordFromLine(line(), { designation: null, email: null, mobile: null, joiningDate: null }).additionalComponents, { [TRAVEL_LABEL]: '4000.00' }, 'no extras, nothing extra');
+
+  const regular = path.join(fontDirectory, 'NotoSans-Regular.ttf');
+  const bold = path.join(fontDirectory, 'NotoSans-Bold.ttf');
+  registerPayslipFonts(regular, bold);
+  const pdf = await renderToBuffer(React.createElement(PayslipDocument, {
+    record: { id: 1, ...r }, run: { payrollMonth: 10, payrollYear: 2026 }, company: { companyName: 'Synthetic School', address: 'Test address' },
+  }) as React.ReactElement<any>);
+  const summary = summarizePdf(pdf);
+  assert.equal(summary.validPdfHeader, true);
+  assert.equal(summary.parseError, null);
+  assert.ok(summary.textShowOperatorCount > 0);
 });

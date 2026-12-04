@@ -66,6 +66,7 @@ export function buildDraftWorkbook(view: DraftView, mobiles: Map<number, string 
     ['People paid', totals.people], ['Total monthly gross', totals.monthlyGross], ['Total gross salary', totals.gross], ['Total employee PF', totals.pfEmployee],
     ['Total employer PF', totals.pfEmployer], ['Total employee ESI', totals.esiEmployee], ['Total employer ESI', totals.esiEmployer], ['Total PT', totals.pt],
     ['Total LOP', totals.lop], ['Total other deductions', totals.otherDeductions], ['Total net pay', totals.net],
+    ['Total extra earnings (added after net pay)', totals.extras ?? 0], ['Total payable (net pay + extra earnings)', totals.payable ?? totals.net],
   ];
   if (draft.skipped.length > 0) {
     summary.push([], ['Not on the sheet', 'Reason']);
@@ -85,7 +86,16 @@ export function buildDraftWorkbook(view: DraftView, mobiles: Map<number, string 
   det['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 16 }, { wch: 8 }, { wch: 18 }, { wch: 14 }, { wch: 24 }, { wch: 60 }];
   XLSX.utils.book_append_sheet(wb, det, 'LOP details');
 
-  // 4. The rules this sheet used.
+  // 4. Bonus, incentive, arrears and so on: paid on top of the net pay (the payslip says "added after net pay").
+  const extraRows: (string | number)[][] = [['Employee ID', 'Employee Name', 'Earning', 'Amount', 'Net pay', 'Total payable', 'Note']];
+  for (const l of lines) {
+    for (const e of l.extras ?? []) extraRows.push([safeText(l.employeeCode), safeText(l.employeeName), safeText(e.label), e.amount, l.net, l.payable ?? l.net, safeText(e.note ?? '')]);
+  }
+  const ex = XLSX.utils.aoa_to_sheet(extraRows);
+  styled(ex, [12, 28, 24, 14, 14, 16, 40], new Set([3, 4, 5]));
+  XLSX.utils.book_append_sheet(wb, ex, 'Extra earnings');
+
+  // 5. The rules this sheet used.
   const rules: (string | number)[][] = [['Rule', 'Value']];
   for (const [key, text] of RULE_LABELS) rules.push([text, draft.settings[key]]);
   const rs = XLSX.utils.aoa_to_sheet(rules);

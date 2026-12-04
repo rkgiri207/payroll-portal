@@ -30,7 +30,7 @@ export interface CalcSettings {
 
 export interface SalaryRow {
   employeeId: number; employeeCode: string; employeeName: string; branch: string | null; status: string;
-  monthlyGross: number | null; pfApplicable: boolean | null; esiApplicable: boolean | null;
+  monthlyGross: number | null; pfApplicable: boolean | null; esiApplicable: boolean | null; lastWorkingDay?: string | null;
 }
 
 export interface ImportRow {
@@ -39,7 +39,7 @@ export interface ImportRow {
 }
 
 export interface ChainStep { step: number; title: string; detail: string }
-export interface Skipped { employeeCode: string; employeeName: string; reason: string }
+export interface Skipped { employeeCode: string; employeeName: string; reason: string; employeeId?: number; removed?: boolean }
 
 export interface DraftLine {
   id: number; employeeId: number; employeeCode: string; employeeName: string; branch: string | null;
@@ -48,12 +48,14 @@ export interface DraftLine {
   basic: number; da: number; hra: number; otherEarnings: number; gross: number;
   pfEmployee: number; pfEmployer: number; esiEmployee: number; esiEmployer: number; pt: number; lop: number; net: number;
   editedFields: string[]; warnings: string[];
+  /** Bonus, incentive, arrears and so on for the month, paid on top of the net pay. */
+  extras?: ExtraView[]; payable?: number;
 }
 export interface DraftHeader {
   id: number; payMonth: number; payYear: number; status: string; createdAt: string; finalisedAt: string | null; finalisedRunId: number | null;
   chainLog: ChainStep[]; skipped: Skipped[]; settings: CalcSettings;
 }
-export type DraftTotals = Record<'monthlyGross' | 'gross' | 'pfEmployee' | 'pfEmployer' | 'esiEmployee' | 'esiEmployer' | 'pt' | 'lop' | 'otherDeductions' | 'net', number> & { people: number };
+export type DraftTotals = Record<'monthlyGross' | 'gross' | 'pfEmployee' | 'pfEmployer' | 'esiEmployee' | 'esiEmployer' | 'pt' | 'lop' | 'otherDeductions' | 'net', number> & { people: number; extras?: number; payable?: number };
 export interface DraftView { draft: DraftHeader; lines: DraftLine[]; totals: DraftTotals }
 export interface DraftListItem { id: number; payMonth: number; payYear: number; status: string; createdAt: string }
 
@@ -128,3 +130,25 @@ export interface BankExcelRow {
   sheetName: string | null; accountLast4: string | null; ifsc: string | null; replaces: boolean;
 }
 export interface BankExcelPreview { sheet: string; rows: BankExcelRow[]; ready: number; toCheck: number }
+
+// ── Extra earnings, the employee panel, increments ─────────────────────────────
+export interface ExtraView { id: number; employeeId: number; label: string; amount: number; note: string | null }
+
+export interface HistoryRow { id: number; effectiveMonth: string; monthlyGross: number; note: string | null; base: boolean }
+
+export interface EmployeePanel {
+  lineId: number; draftStatus: string; month: number; year: number;
+  employee: { id: number; code: string; name: string; designation: string | null; branch: string | null; mobile: string | null; email: string | null; joiningDate: string | null; status: string };
+  salary: { monthlyGross: number | null; pfApplicable: boolean | null; esiApplicable: boolean | null; lastWorkingDay: string | null; history: HistoryRow[] };
+  bank: { accountLast4: string | null; ifsc: string | null } | null;
+  shift: string | null;
+  extras: ExtraView[];
+}
+
+export interface IncrementRow { employeeId: number; employeeCode: string; employeeName: string; oldGross: number; newGross: number; change: number; arrears: number }
+export interface IncrementPreview { blockers: string[]; warnings: string[]; rows: IncrementRow[]; totalArrears: number }
+
+export const panelKeys = {
+  panel: (lineId: number) => ['payroll-calc', 'panel', lineId] as const,
+  defaultMonth: ['payroll-calc', 'increment-default-month'] as const,
+};

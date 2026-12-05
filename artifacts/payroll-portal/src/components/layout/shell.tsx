@@ -7,6 +7,7 @@ import {
   CalendarDays,
   ChevronDown,
   ClipboardCheck,
+  MessageSquare,
   ClipboardList,
   FileSpreadsheet,
   FileText,
@@ -64,6 +65,7 @@ const ATTENDANCE_NAV: NavEntry[] = [
     label: "Attendance", icon: ClipboardCheck,
     items: [
       { href: "/attendance", label: "Today", icon: ClipboardCheck },
+      { href: "/attendance/messages", label: "WhatsApp Messages", icon: MessageSquare },
       { href: "/attendance/setup", label: "Setup", icon: Settings },
     ],
   },

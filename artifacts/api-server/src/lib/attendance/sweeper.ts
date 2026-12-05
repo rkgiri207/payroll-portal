@@ -1,4 +1,5 @@
 import { portalBaseUrl, queueDigestAlert, queueExceptionAlert } from './alerts';
+import { deactivateLeavers } from '../employeeLeaving';
 import { purgeOncePerHour } from './selfiePurge';
 import { createSelfieStorage } from './selfieStorage';
 import { withTransaction, type Queryable } from './db';
@@ -135,6 +136,9 @@ export async function runSweep(deps: ServiceDeps): Promise<SweepSummary> {
     const accrued = await runAccrualOncePerDay(deps.pool, ist.workDate);
     if (accrued) summary.accrual = { credits: accrued.creditsPosted, adjustments: accrued.adjustmentsPosted };
   } catch { summary.failedSteps.push('leaveAccrual'); }
+
+  // People whose last working day has passed are switched off (attendance, leave and payroll lists).
+  try { await deactivateLeavers(deps.pool, ist.workDate); } catch { summary.failedSteps.push('leavers'); }
 
   // Old selfies are deleted for good once past the retention days in Settings (the records themselves stay).
   try {

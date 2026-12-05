@@ -13,6 +13,7 @@ import {
 } from '../lib/attendance/adminValidation';
 import { writeAudit } from '../lib/attendance/auditStore';
 import { AbortTransaction, asPoolLike, withTransaction } from '../lib/attendance/db';
+import { listMessages, parseFilter } from '../lib/attendance/messageLog';
 import { listExceptions, reviewException } from '../lib/attendance/exceptionStore';
 import { getDaySummary } from '../lib/attendance/rosterStore';
 import { createSelfieStorage } from '../lib/attendance/selfieStorage';
@@ -320,6 +321,13 @@ router.delete('/shifts/:id', handle(async (req, res) => {
 }));
 
 // ── Employees ─────────────────────────────────────────────────────────────────
+/** Every message people sent on WhatsApp and what we replied (the words they typed are never stored). */
+router.get('/messages', handle(async (req, res) => {
+  const filter = parseFilter(req.query as Record<string, unknown>, istParts(new Date()).workDate);
+  if (!filter.ok) { res.status(400).json({ error: filter.error }); return; }
+  res.json(await listMessages(db, filter.value));
+}));
+
 router.get('/employees', handle(async (req, res) => {
   const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
   const page = Math.max(Number(req.query.page) || 1, 1);

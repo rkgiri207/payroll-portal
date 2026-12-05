@@ -1,5 +1,8 @@
 import { Router, type IRouter, type Request, type Response } from 'express';
-import { db } from '@workspace/db';
+import { db, pool } from '@workspace/db';
+import { asPoolLike } from '../lib/attendance/db';
+import { istParts } from '../lib/attendance/time';
+import { planStatusChange, validateLastDay } from '../lib/employeeLeaving';
 import { employeesTable } from '@workspace/db/schema';
 import { eq, ilike, or, and, count, sql } from 'drizzle-orm';
 import { requireAuth } from '../middlewares/requireAuth';
@@ -226,10 +229,15 @@ router.patch('/employees/:id/status', requireAuth, async (req: Request, res: Res
     res.status(400).json({ error: 'Status must be ACTIVE or INACTIVE' });
     return;
   }
+  const today = istParts(new Date()).workDate;
+  const lastDay = validateLastDay(req.body.lastWorkingDay, today);
+  if (!lastDay.ok) { res.status(400).json({ error: lastDay.error }); return; }
+  const plan = await planStatusChange(asPoolLike(pool), id, status, lastDay.date, today);
+  if (!plan.ok) { res.status(400).json({ error: plan.error }); return; }
 
   const [employee] = await db
     .update(employeesTable)
-    .set({ status })
+    .set({ status: plan.status })
     .where(eq(employeesTable.id, id))
     .returning();
 
@@ -243,10 +251,10 @@ router.patch('/employees/:id/status', requireAuth, async (req: Request, res: Res
     entityType: 'employee',
     entityId: employee.id,
     performedBy: req.session.userId!,
-    details: `Employee ${employee.employeeCode} ${status === 'ACTIVE' ? 'activated' : 'deactivated'}`,
+    details: `Employee ${employee.employeeCode} ${status === 'ACTIVE' ? 'activated' : plan.scheduled ? `will leave after ${lastDay.date}` : 'deactivated'}${status === 'INACTIVE' && lastDay.date && !plan.scheduled ? ` (last working day ${lastDay.date})` : ''}`,
   });
 
-  res.json(employee);
+  res.json({ ...employee, scheduledLeaving: plan.scheduled, lastWorkingDay: lastDay.date });
 });
 
 export default router;

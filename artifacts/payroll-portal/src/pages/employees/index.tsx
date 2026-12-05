@@ -4,10 +4,9 @@ import {
   useListEmployees, 
   useCreateEmployee, 
   useUpdateEmployee,
-  useUpdateEmployeeStatus,
   getListEmployeesQueryKey
 } from '@workspace/api-client-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { formatDate } from '@/lib/format';
 import { Employee, EmployeeInput } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
@@ -533,14 +532,24 @@ function ToggleStatusDialog({
 }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const toggleMut = useUpdateEmployeeStatus();
-  
   const newStatus = employee.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-  
+  const [lastDay, setLastDay] = useState('');
+  const toggleMut = useMutation({
+    mutationFn: async () => {
+      const response = await fetch(`/api/employees/${employee.id}/status`, {
+        method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus, ...(newStatus === 'INACTIVE' && lastDay ? { lastWorkingDay: lastDay } : {}) }),
+      });
+      const body = await response.json().catch(() => ({})) as { error?: string; scheduledLeaving?: boolean };
+      if (!response.ok) throw new Error(body.error || 'Failed to change status.');
+      return body;
+    },
+  });
+
   const handleConfirm = () => {
-    toggleMut.mutate({ id: employee.id, data: { status: newStatus } }, {
-      onSuccess: () => {
-        toast({ title: 'Success', description: `Employee marked as ${newStatus.toLowerCase()}.` });
+    toggleMut.mutate(undefined, {
+      onSuccess: (r) => {
+        toast({ title: 'Success', description: r.scheduledLeaving ? `Leaving after ${lastDay}. Attendance and payroll continue until then; they are switched off automatically after that day.` : `Employee marked as ${newStatus.toLowerCase()}.` });
         queryClient.invalidateQueries({ queryKey: getListEmployeesQueryKey(queryParams) });
         onOpenChange(false);
       },
@@ -559,6 +568,15 @@ function ToggleStatusDialog({
             Are you sure you want to {newStatus === 'ACTIVE' ? 'activate' : 'deactivate'} {employee.employeeName}?
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {newStatus === 'INACTIVE' && (
+          <div className="space-y-1.5" data-testid="last-working-day">
+            <Label htmlFor="last-working-day">Last working day (leave empty to deactivate now)</Label>
+            <Input id="last-working-day" type="date" value={lastDay} onChange={e => setLastDay(e.target.value)} className="max-w-48" />
+            <p className="text-xs text-muted-foreground">
+              They can keep marking attendance until that day, and payroll pays them up to it. After it they are switched off automatically. A day that has already passed switches them off now. Without a date they will not appear in the next payroll.
+            </p>
+          </div>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={toggleMut.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction 

@@ -181,6 +181,7 @@ function DetailsSection({ employee, onSaved }: { employee: EmployeeRow; onSaved(
   const [mobile, setMobile] = useState(employee.mobileNumber ?? '');
   const [joining, setJoining] = useState(employee.joiningDate ?? '');
   const [active, setActive] = useState(employee.status === 'ACTIVE');
+  const [lastDay, setLastDay] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const save = useMutation({
@@ -189,7 +190,7 @@ function DetailsSection({ employee, onSaved }: { employee: EmployeeRow; onSaved(
       if ((employee.status === 'ACTIVE') !== active) {
         const response = await fetch(`/api/employees/${employee.id}/status`, {
           method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status: active ? 'ACTIVE' : 'INACTIVE' }),
+          body: JSON.stringify({ status: active ? 'ACTIVE' : 'INACTIVE', ...(!active && lastDay ? { lastWorkingDay: lastDay } : {}) }),
         });
         if (!response.ok) throw new Error('Details saved, but the active status could not be changed.');
       }
@@ -218,6 +219,13 @@ function DetailsSection({ employee, onSaved }: { employee: EmployeeRow; onSaved(
         <Switch id="d-active" checked={active} onCheckedChange={setActive} />
         <Label htmlFor="d-active">Active employee (inactive employees cannot mark attendance)</Label>
       </div>
+      {!active && employee.status === 'ACTIVE' && (
+        <div className="space-y-1.5" data-testid="last-working-day">
+          <Label htmlFor="d-last-day">Last working day (leave empty to switch off now)</Label>
+          <Input id="d-last-day" type="date" value={lastDay} onChange={e => setLastDay(e.target.value)} className="max-w-48" />
+          <p className="text-xs text-muted-foreground">They keep marking attendance until that day, payroll pays them up to it, and they are switched off automatically after it. Without a date they will not appear in the next payroll.</p>
+        </div>
+      )}
       <Problem text={error} />
       <Button type="button" onClick={() => { setError(null); save.mutate(); }} disabled={save.isPending || !name.trim()}>
         {save.isPending ? 'Saving…' : 'Save details'}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { PageHeader } from '@/components/page-header';
 import { useMutation } from '@tanstack/react-query';
 import { Download, TriangleAlert } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -469,10 +470,7 @@ export default function LeaveReportsPage() {
   if (me.isError) return <AccessMessage error={me.error} />;
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Leave and attendance reports</h1>
-        <p className="text-sm text-muted-foreground">See each report here and download it as an Excel file. Personal reasons for leave are never included.</p>
-      </div>
+      <PageHeader title="Leave and attendance reports" subtitle="See each report here and download it as an Excel file. Personal reasons for leave are never included." trail={[{ label: 'Leave' }, { label: 'Leave and attendance reports' }]} />
       <Tabs defaultValue="register">
         <TabsList>
           <TabsTrigger value="register">Leave register</TabsTrigger>

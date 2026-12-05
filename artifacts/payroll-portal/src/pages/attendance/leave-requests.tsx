@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { PageHeader } from '@/components/page-header';
 import { CalendarPlus, Check, Clock, Plus, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -90,10 +91,7 @@ export default function LeaveRequestsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Leave and permission requests</h1>
-          <p className="text-sm text-muted-foreground">Only the Director approves or rejects. Requests also reach the Director on WhatsApp.</p>
-        </div>
+        <PageHeader title="Leave and permission requests" subtitle="Only the Director approves or rejects. Requests also reach the Director on WhatsApp." trail={[{ label: 'Leave' }, { label: 'Leave and permission requests' }]} />
         {kind === 'LEAVE' && <Button variant="outline" onClick={() => setEntering(true)}><Plus className="mr-2 h-4 w-4" />Enter leave for an employee</Button>}
       </div>
 

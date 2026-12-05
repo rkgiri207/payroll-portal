@@ -1,4 +1,5 @@
 import { useState, ChangeEvent } from 'react';
+import { PageHeader } from '@/components/page-header';
 import { useLocation, Link } from 'wouter';
 import { 
   useRequestPayrollUploadUrl, 
@@ -256,12 +257,7 @@ export default function PayrollWizardPage() {
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto" data-testid="page-payroll-wizard">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Upload Payroll</h1>
-        <p className="text-muted-foreground mt-1">
-          Import payroll data from Excel in 5 easy steps.
-        </p>
-      </div>
+      <PageHeader title="Upload Payroll" subtitle="Import payroll data from Excel in 5 easy steps." trail={[{ label: 'Payroll' }, { label: 'Upload Payroll' }]} />
 
       <div className="flex items-center justify-between mb-8">
         {[1, 2, 3, 4, 5].map((s) => (

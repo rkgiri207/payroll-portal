@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { PageHeader } from '@/components/page-header';
 import { useLocation, Link } from 'wouter';
 import { useListPayrollRuns, getListPayrollRunsQueryKey } from '@workspace/api-client-react';
 import { formatDate, formatINR, monthName } from '@/lib/format';
@@ -42,12 +43,7 @@ export default function PayrollHistoryPage() {
   return (
     <div className="space-y-6" data-testid="page-payroll-history">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Payroll History</h1>
-          <p className="text-muted-foreground mt-1">
-            View past payroll runs and their processing status.
-          </p>
-        </div>
+        <PageHeader title="Payroll History" subtitle="View past payroll runs and their processing status." trail={[{ label: 'Payroll' }, { label: 'Payroll History' }]} />
         <Button onClick={() => setLocation('/payroll')} data-testid="btn-upload-payroll">
           <UploadCloud className="mr-2 h-4 w-4" />
           Upload Payroll

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { MessageSquare, RefreshCw } from 'lucide-react';
+import { Download, MessageSquare, RefreshCw } from 'lucide-react';
+import { downloadCsv, toCsv } from '@/lib/csv';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -114,7 +115,13 @@ export default function MessagesPage() {
           <h1 className="flex items-center gap-2 text-2xl font-semibold"><MessageSquare className="h-6 w-6" />WhatsApp messages</h1>
           <p className="text-sm text-muted-foreground">Every message people sent, and what we replied. The words they typed are not kept, only the command we understood.</p>
         </div>
+        <div className="flex gap-2">
+        <Button variant="outline" disabled={rows.length === 0} data-testid="download-messages" onClick={() => downloadCsv(`whatsapp-messages-${from}-to-${to}.csv`, toCsv(
+          ['Received', 'Employee', 'They sent', 'Result', 'Our reply', 'Delivery', 'Failure reason'],
+          rows.map(m => [m.receivedAt, m.employeeName ?? 'Unknown number', m.command ?? m.outcome, m.state, m.replies.map(r => r.text ?? r.kind).join(' | '), m.replies.map(r => r.status).join(' | '), m.replies.map(r => r.lastError ?? '').filter(Boolean).join(' | ')]),
+        ))}><Download className="mr-2 h-4 w-4" />Download</Button>
         <Button variant="outline" onClick={() => void list.refetch()} disabled={list.isFetching}><RefreshCw className={`mr-2 h-4 w-4 ${list.isFetching ? 'animate-spin' : ''}`} />Refresh</Button>
+        </div>
       </div>
 
       <Card>

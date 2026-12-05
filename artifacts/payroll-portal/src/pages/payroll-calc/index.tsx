@@ -1,4 +1,5 @@
 import { ShieldAlert } from 'lucide-react';
+import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -9,7 +10,10 @@ import { SalaryTab } from './salary-tab';
 import { SheetTab } from './sheet-tab';
 
 /** Payroll calculator: generate a month's payroll as a draft sheet, correct it, and set the salaries and rules it uses. */
+import { useRemembered } from '@/hooks/use-remembered';
+
 export default function PayrollCalcPage() {
+  const [tab, setTab] = useRemembered('payroll-calc.tab', 'sheet', ['sheet', 'salary', 'bank', 'rules']);
   const me = useCalcMe();
 
   if (me.isLoading) return <Skeleton className="h-64 w-full" />;
@@ -27,11 +31,8 @@ export default function PayrollCalcPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold">Payroll calculator</h1>
-        <p className="text-sm text-muted-foreground">Works out each person&apos;s pay from leave, lates and the rules. A draft is only a draft: nothing is paid until you say so.</p>
-      </div>
-      <Tabs defaultValue="sheet">
+      <PageHeader title="Payroll calculator" subtitle="Works out each person&apos;s pay from leave, lates and the rules. A draft is only a draft: nothing is paid until you say so." trail={[{ label: 'Payroll' }, { label: 'Payroll calculator' }]} />
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="sheet">Payroll sheet</TabsTrigger>
           <TabsTrigger value="salary">Salary set-up</TabsTrigger>

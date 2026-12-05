@@ -9,6 +9,7 @@
  * ZIP: jszip
  */
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { PageHeader } from '@/components/page-header';
 import { useLocation } from 'wouter';
 import { pdf, PDFViewer } from '@react-pdf/renderer';
 import JSZip from 'jszip';
@@ -503,12 +504,7 @@ export default function PayslipsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Payslips</h1>
-        <p className="text-muted-foreground mt-1">
-          Generate and download salary slips for any imported payroll run.
-        </p>
-      </div>
+      <PageHeader title="Payslips" subtitle="Generate and download salary slips for any imported payroll run." trail={[{ label: 'Payroll' }, { label: 'Payslips' }]} />
 
       {/* Run selector */}
       <Card>

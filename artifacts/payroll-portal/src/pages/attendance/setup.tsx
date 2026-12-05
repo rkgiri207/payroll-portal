@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { PageHeader } from '@/components/page-header';
 import { ShieldAlert, TestTube2 } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -57,10 +58,7 @@ export default function AttendanceSetupPage() {
 
   return (
     <div className="space-y-6" data-testid="page-attendance-setup">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Attendance Setup</h1>
-        <p className="mt-1 text-muted-foreground">Campuses, shifts, employees and alerts. Everything here can be changed at any time.</p>
-      </div>
+      <PageHeader title="Attendance Setup" subtitle="Campuses, shifts, employees and alerts. Everything here can be changed at any time." trail={[{ label: 'Attendance' }, { label: 'Attendance Setup' }]} />
 
       {me.data?.whatsappMode === 'stub' && (
         <Alert data-testid="stub-banner">

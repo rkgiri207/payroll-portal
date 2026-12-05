@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { PageHeader } from '@/components/page-header';
 import { CalendarPlus } from 'lucide-react';
 import { Link } from 'wouter';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -41,12 +42,7 @@ export default function LeavePoliciesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Leave policies</h1>
-        <p className="text-sm text-muted-foreground">
-          How leave is given, carried forward and handled when the balance runs out. Everything follows your academic year.
-        </p>
-      </div>
+      <PageHeader title="Leave policies" subtitle="How leave is given, carried forward and handled when the balance runs out. Everything follows your academic year." trail={[{ label: 'Leave' }, { label: 'Leave policies' }]} />
 
       {years.data!.length === 0 ? (
         <Alert>

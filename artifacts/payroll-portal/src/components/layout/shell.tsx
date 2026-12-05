@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ClipboardCheck,
   MessageSquare,
+  Users,
   ClipboardList,
   FileSpreadsheet,
   FileText,
@@ -27,7 +28,10 @@ import { useTheme } from "next-themes"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { useLogout, useGetCompanySettings, useGetMe, getGetMeQueryKey } from "@workspace/api-client-react"
-import { useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { CommandPalette } from "@/components/command-palette"
+import { adminGet, type Dashboard } from "@/pages/attendance/api"
+import { keys as attendanceKeys } from "@/pages/attendance/use-attendance"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -45,8 +49,8 @@ import { clearSessionDeadline } from "@/lib/session-expiration"
 import { useMe as useAttendanceAccess } from "@/pages/attendance/use-attendance"
 import { useCalcMe } from "@/pages/payroll-calc/api"
 
-type NavLinkItem = { href: string; label: string; icon: typeof FileText; hint?: string }
-type NavGroup = { label: string; icon: typeof FileText; items: NavLinkItem[] }
+type NavLinkItem = { href: string; label: string; icon: typeof FileText; hint?: string; badge?: number }
+type NavGroup = { label: string; icon: typeof FileText; items: NavLinkItem[]; badge?: number }
 type NavEntry = NavLinkItem | NavGroup
 const isGroup = (e: NavEntry): e is NavGroup => "items" in e
 
@@ -57,6 +61,8 @@ const PAYROLL_ITEMS: NavLinkItem[] = [
   { href: "/payroll/history", label: "Payroll History", icon: History, hint: "Past payroll runs" },
   { href: "/payslips", label: "Payslips", icon: FileText, hint: "View and share payslips" },
 ]
+
+const EMPLOYEES_NAV: NavLinkItem = { href: "/employees", label: "Employees", icon: Users }
 
 const CALC_NAV: NavLinkItem = { href: "/payroll-calc", label: "Payroll Calculator", icon: Calculator, hint: "Work out the month's salaries" }
 
@@ -95,11 +101,24 @@ export function LayoutShell({ children }: { children: ReactNode }) {
   const attendanceAccess = useAttendanceAccess()
   // The Payroll Calculator item appears only for a signed-in Director or Admin.
   const calcAccess = useCalcMe()
+  // Small counts on the menu for things waiting: shares the home page's data, so it costs nothing extra.
+  const waiting = useQuery({
+    queryKey: attendanceKeys.dashboardDay(null), enabled: Boolean(attendanceAccess.data), retry: false, staleTime: 30_000,
+    refetchInterval: 60_000, refetchIntervalInBackground: false, queryFn: () => adminGet<Dashboard>("/dashboard"),
+  })
+  const failedReplies = waiting.data?.alertProblems.filter(p => p.status === "FAILED").length ?? 0
+  const pendingRequests = (waiting.data?.leave.pendingLeave ?? 0) + (waiting.data?.leave.pendingPermission ?? 0)
+  const withBadges = (entry: NavEntry): NavEntry => {
+    if (!isGroup(entry)) return entry
+    const items = entry.items.map(i => i.href === "/attendance/messages" ? { ...i, badge: failedReplies } : i.href === "/leave/requests" ? { ...i, badge: pendingRequests } : i)
+    return { ...entry, items, badge: items.reduce((n, i) => n + (i.badge ?? 0), 0) }
+  }
   const navItems: NavEntry[] = [
     DASHBOARD_NAV,
     { label: "Payroll", icon: Banknote, items: [...PAYROLL_ITEMS, ...(calcAccess.data ? [CALC_NAV] : [])] },
-    ...(attendanceAccess.data ? ATTENDANCE_NAV : []),
+    ...(attendanceAccess.data ? [EMPLOYEES_NAV, ...ATTENDANCE_NAV.map(withBadges)] : []),
   ]
+  const palettePages = navItems.flatMap(e => isGroup(e) ? e.items.map(i => ({ href: i.href, label: i.label, group: e.label })) : [{ href: e.href, label: e.label }])
   
   const logout = useLogout({
     mutation: {
@@ -133,7 +152,7 @@ export function LayoutShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-[100dvh] w-full bg-background p-0 sm:p-4" data-testid="layout-shell">
-      <div className="mx-auto min-h-[100dvh] max-w-[1600px] overflow-hidden border-border bg-card sm:min-h-[calc(100dvh-2rem)] sm:rounded-lg sm:border sm:shadow-[0_18px_50px_rgba(31,27,61,0.10)]">
+      <div className="mx-auto min-h-[100dvh] max-w-[1600px] overflow-clip border-border bg-card sm:min-h-[calc(100dvh-2rem)] sm:rounded-lg sm:border sm:shadow-[0_18px_50px_rgba(31,27,61,0.10)]">
         <header className="sticky top-0 z-30 border-b bg-card/95 backdrop-blur-md">
           <div className="flex min-h-16 items-center gap-2 px-3 sm:gap-4 sm:px-6">
           <DropdownMenu>
@@ -154,6 +173,7 @@ export function LayoutShell({ children }: { children: ReactNode }) {
                       <Link href={item.href} className="cursor-pointer">
                         <item.icon className="h-4 w-4" />
                         {item.label}
+                        {item.badge ? <span className="ml-auto rounded-full bg-red-500 px-1.5 text-[10px] leading-4 text-white">{item.badge}</span> : null}
                       </Link>
                     </DropdownMenuItem>
                   ))}
@@ -193,6 +213,7 @@ export function LayoutShell({ children }: { children: ReactNode }) {
                     <button type="button" className={linkClass(active)} data-testid={`nav-group-${entry.label.toLowerCase()}`}>
                       <entry.icon className={iconClass(active)} />
                       {entry.label}
+                      {entry.badge ? <span className="rounded-full bg-red-500 px-1.5 text-[10px] leading-4 text-white" data-testid={`badge-${entry.label.toLowerCase()}`}>{entry.badge}</span> : null}
                       <ChevronDown className="h-3 w-3 opacity-70" />
                     </button>
                   </DropdownMenuTrigger>
@@ -204,7 +225,7 @@ export function LayoutShell({ children }: { children: ReactNode }) {
                           <Link href={item.href} className="cursor-pointer items-start gap-3" data-testid={`nav-item-${item.label.toLowerCase().replace(/\s+/g, '-')}`}>
                             <item.icon className={cn("mt-0.5 h-4 w-4", here ? "text-primary" : "text-muted-foreground")} />
                             <span className="flex flex-col leading-tight">
-                              <span className={cn("text-sm", here && "font-semibold")}>{item.label}</span>
+                              <span className={cn("flex items-center gap-2 text-sm", here && "font-semibold")}>{item.label}{item.badge ? <span className="rounded-full bg-red-500 px-1.5 text-[10px] leading-4 text-white">{item.badge}</span> : null}</span>
                               {item.hint && <span className="text-xs text-muted-foreground">{item.hint}</span>}
                             </span>
                           </Link>
@@ -230,7 +251,8 @@ export function LayoutShell({ children }: { children: ReactNode }) {
           })}
           </nav>
 
-          <div className="ml-auto flex shrink-0 items-center">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <CommandPalette pages={palettePages} canSearchPeople={Boolean(attendanceAccess.data)} />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full" aria-label="Account menu" data-testid="profile-menu-trigger">

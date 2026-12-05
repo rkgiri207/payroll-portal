@@ -84,6 +84,8 @@ export interface EmployeeRow {
   reportsDuringVacations: boolean; hasRegistration: boolean; primaryCampusId: number | null; primaryCampusName: string | null; activeTemporary: number;
   /** The timetable the person follows today at their main campus, and whether it is a temporary swap. */
   shiftGroupId?: number | null; shiftName?: string | null; shiftIsDefault?: boolean; shiftTemporary?: boolean;
+  /** From the payroll calculator; missing where it is not installed. */
+  salarySet?: boolean; bankSet?: boolean; lastWorkingDay?: string | null;
 }
 
 /** A person in the latest payroll run, offered when adding employees. */

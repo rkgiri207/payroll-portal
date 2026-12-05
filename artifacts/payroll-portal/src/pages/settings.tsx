@@ -1,4 +1,5 @@
 import * as React from "react"
+import { PageHeader } from '@/components/page-header';
 import { z } from "zod"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -47,12 +48,7 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-8" data-testid="page-settings">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Administrative Settings</h1>
-        <p className="text-muted-foreground mt-1">
-          Manage organizational profile and system preferences.
-        </p>
-      </div>
+      <PageHeader title="Administrative Settings" subtitle="Manage organizational profile and system preferences." trail={[{ label: 'Administrative Settings' }]} />
 
       <div className="grid gap-8">
         <CompanyIdentitySection defaultName={settings?.companyName || ""} defaultAddress={settings?.address || ""} />

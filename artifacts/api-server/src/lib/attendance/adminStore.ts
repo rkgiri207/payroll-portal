@@ -163,6 +163,26 @@ export interface EmployeeRow {
   reportsDuringVacations: boolean; hasRegistration: boolean; primaryCampusId: number | null; primaryCampusName: string | null; activeTemporary: number;
   /** The shift group (timetable) the person follows today at their main campus, and whether that is a temporary swap. */
   shiftGroupId: number | null; shiftName: string | null; shiftIsDefault: boolean; shiftTemporary: boolean;
+  /** From the payroll calculator. Left out (undefined) where its tables do not exist yet. */
+  salarySet?: boolean; bankSet?: boolean; lastWorkingDay?: string | null;
+}
+
+/** Which of these people have a salary set-up, bank details, and a last working day. Empty where the payroll tables are not installed. */
+export async function payrollFlags(q: Queryable, ids: number[]): Promise<Map<number, { salarySet: boolean; bankSet: boolean; lastWorkingDay: string | null }>> {
+  const out = new Map<number, { salarySet: boolean; bankSet: boolean; lastWorkingDay: string | null }>();
+  if (ids.length === 0) return out;
+  try {
+    const r = await q.query<{ id: number; salary_set: boolean; bank_set: boolean; lwd: string | null }>(
+      `select e.id, (s.employee_id is not null and s.monthly_gross is not null) as salary_set, (b.employee_id is not null) as bank_set,
+              to_char(s.last_working_day, 'YYYY-MM-DD') as lwd
+         from employees e left join employee_salary_setup s on s.employee_id = e.id left join employee_bank_details b on b.employee_id = e.id
+        where e.id = any($1::int[])`, [ids]);
+    for (const x of r.rows) out.set(x.id, { salarySet: x.salary_set, bankSet: x.bank_set, lastWorkingDay: x.lwd });
+  } catch (e) {
+    const code = (e as { code?: string })?.code;
+    if (code !== '42P01' && code !== '42703') throw e;
+  }
+  return out;
 }
 
 export async function listEmployees(
@@ -210,6 +230,7 @@ export async function listEmployees(
   const count = await q.query<{ total: number }>(
     `select count(*)::int as total from employees e where ${filter(1, 2)}`, [search, opts.status],
   );
+  const flags = await payrollFlags(q, rows.map(r => r.id));
   return {
     total: count.rows[0]?.total ?? 0,
     rows: rows.map(r => ({
@@ -218,6 +239,7 @@ export async function listEmployees(
       attendanceApplicable: r.attendance_applicable, reportsDuringVacations: r.reports_during_vacations, hasRegistration: r.has_registration,
       primaryCampusId: r.primary_campus_id, primaryCampusName: r.primary_campus_name, activeTemporary: r.active_temporary,
       shiftGroupId: r.shift_group_id ?? null, shiftName: r.shift_name ?? null, shiftIsDefault: r.shift_is_default ?? true, shiftTemporary: r.shift_temporary ?? false,
+      ...(flags.get(r.id) ?? {}),
     })),
   };
 }

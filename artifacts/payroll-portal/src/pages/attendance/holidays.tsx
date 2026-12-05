@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { PageHeader } from '@/components/page-header';
 import { useMutation } from '@tanstack/react-query';
 import { CalendarCheck, CalendarPlus, Check, Download, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import {
@@ -78,12 +79,7 @@ export default function HolidayCalendarPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Holiday calendar</h1>
-          <p className="text-sm text-muted-foreground">
-            Holidays, vacations and extra weekly offs for each academic year. Only confirmed dates count for leave.
-          </p>
-        </div>
+        <PageHeader title="Holiday calendar" subtitle="Holidays, vacations and extra weekly offs for each academic year. Only confirmed dates count for leave." trail={[{ label: 'Leave' }, { label: 'Holiday calendar' }]} />
         <Button variant="outline" onClick={() => setYearDialog(true)}><CalendarPlus className="mr-2 h-4 w-4" />Add academic year</Button>
       </div>
 

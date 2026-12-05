@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { useToast } from '@/hooks/use-toast';
 import { Link } from 'wouter';
 import { bankKeys, calcDownload, calcGet, calcKeys, calcPatch, calcPost, errorText, type CbxCheck, type DraftLine, type DraftListItem, type DraftView, type FinaliseCheck } from './api';
+import { SheetProgress } from './sheet-progress';
 import { AddEarningDialog } from './add-earning-dialog';
 import { EmployeePanelDialog } from './employee-panel';
 import { daysText, editedText, extrasSummary, extrasTotal, monthLabel, payableOf, previousMonth, rupees, yearChoices } from './helpers';
@@ -331,6 +332,7 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
 
       {view.data && (
         <>
+          <SheetProgress view={view.data} />
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="payroll-summary">
             {[
               ['People paid', String(view.data.totals.people)],

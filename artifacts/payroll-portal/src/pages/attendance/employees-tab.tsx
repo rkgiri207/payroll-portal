@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, Plus, Search, Settings2 } from 'lucide-react';
+import { CalendarClock, Download, Plus, Search, Settings2 } from 'lucide-react';
+import { downloadCsv, toCsv } from '@/lib/csv';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -17,12 +18,30 @@ import { errorText, keys, useCampuses, useMe, useRefresh } from './use-attendanc
 
 const PAGE_SIZE = 50;
 
-export function EmployeesTab() {
+export type EmployeeChip = 'ALL' | 'ATTENTION' | 'BANK' | 'WHATSAPP' | 'LEAVING';
+
+/** Why a person needs attention: no WhatsApp number, no campus, no joining date, no salary set-up or no bank details. */
+export const needsAttention = (e: EmployeeRow): boolean =>
+  e.status === 'ACTIVE' && (!e.whatsapp || !e.primaryCampusName || !e.joiningDate || e.salarySet === false || e.bankSet === false);
+
+export function chipMatches(chip: EmployeeChip, e: EmployeeRow): boolean {
+  switch (chip) {
+    case 'ATTENTION': return needsAttention(e);
+    case 'BANK': return e.status === 'ACTIVE' && e.bankSet === false;
+    case 'WHATSAPP': return e.status === 'ACTIVE' && !e.whatsapp;
+    case 'LEAVING': return Boolean(e.lastWorkingDay);
+    default: return true;
+  }
+}
+
+export function EmployeesTab({ standalone = false }: { standalone?: boolean } = {}) {
   const campuses = useCampuses();
-  const [search, setSearch] = useState('');
-  const [debounced, setDebounced] = useState('');
+  const startSearch = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('search') ?? '' : '';
+  const [search, setSearch] = useState(startSearch);
+  const [debounced, setDebounced] = useState(startSearch);
   const [status, setStatus] = useState<'ACTIVE' | 'ALL'>('ACTIVE');
   const [page, setPage] = useState(1);
+  const [chip, setChip] = useState<EmployeeChip>('ALL');
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<EmployeeRow | null>(null);
   // People ticked for a shift change. Kept by id so the choice survives paging and searching.
@@ -47,16 +66,21 @@ export function EmployeesTab() {
     queryFn: () => adminGet<{ employees: EmployeeRow[]; total: number }>(`/employees?${query}`),
     retry: false, placeholderData: previous => previous,
   });
+  const shown = (list.data?.employees ?? []).filter(e => chipMatches(chip, e));
+  const chipCount = (c: EmployeeChip) => (list.data?.employees ?? []).filter(e => chipMatches(c, e)).length;
+  const payrollKnown = (list.data?.employees ?? []).some(e => e.salarySet !== undefined);
   const total = list.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <Card>
       <CardHeader className="flex-row items-start justify-between gap-4 space-y-0">
-        <div>
-          <CardTitle className="text-lg">Employees</CardTitle>
-          <CardDescription>Register each employee&apos;s WhatsApp number and campus. New employees can be added here too.</CardDescription>
-        </div>
+        {standalone ? <div /> : (
+          <div>
+            <CardTitle className="text-lg">Employees</CardTitle>
+            <CardDescription>Register each employee&apos;s WhatsApp number and campus. New employees can be added here too.</CardDescription>
+          </div>
+        )}
         <div className="flex flex-wrap justify-end gap-2">
           {isDirector && picked.size > 0 && (
             <>
@@ -64,6 +88,10 @@ export function EmployeesTab() {
               <Button variant="secondary" onClick={() => setAssigning(true)} data-testid="assign-shift"><CalendarClock className="mr-2 h-4 w-4" />Assign to shift ({picked.size})</Button>
             </>
           )}
+          <Button variant="outline" disabled={shown.length === 0} data-testid="download-employees" onClick={() => downloadCsv('employees.csv', toCsv(
+            ['Code', 'Name', 'Designation', 'Status', 'Campus', 'Shift', 'WhatsApp registered', 'Salary set', 'Bank details added', 'Last working day'],
+            shown.map(e => [e.employeeCode, e.employeeName, e.designation, e.status, e.primaryCampusName, e.shiftName, e.whatsapp ? 'Yes' : 'No', e.salarySet === undefined ? '' : e.salarySet ? 'Yes' : 'No', e.bankSet === undefined ? '' : e.bankSet ? 'Yes' : 'No', e.lastWorkingDay ?? '']),
+          ))}><Download className="mr-2 h-4 w-4" />Download</Button>
           <Button onClick={() => setAdding(true)}><Plus className="mr-2 h-4 w-4" />Add employee</Button>
         </div>
       </CardHeader>
@@ -82,11 +110,20 @@ export function EmployeesTab() {
           </Select>
         </div>
 
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Quick filters" data-testid="employee-chips">
+          {([['ALL', 'All'], ['ATTENTION', 'Needs attention'], ...(payrollKnown ? [['BANK', 'No bank details']] : []), ['WHATSAPP', 'No WhatsApp number'], ['LEAVING', 'Leaving soon']] as [EmployeeChip, string][]).map(([key, label]) => (
+            <button key={key} type="button" aria-pressed={chip === key} onClick={() => setChip(key)}
+              className={`rounded-full border px-3 py-1 text-xs transition-colors ${chip === key ? 'border-primary bg-primary/15 text-foreground' : 'text-muted-foreground hover:bg-muted'}`}>
+              {label}{key !== 'ALL' ? ` (${chipCount(key)})` : ''}
+            </button>
+          ))}
+        </div>
+
         {list.isLoading ? <Skeleton className="h-48 w-full" /> : list.isError ? (
           <Alert variant="destructive"><AlertDescription>{errorText(list.error)}</AlertDescription></Alert>
-        ) : (list.data?.employees.length ?? 0) === 0 ? (
+        ) : shown.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
-            {debounced ? 'No employees match your search.' : 'No employees yet. Add one, or upload payroll to bring employees in.'}
+            {debounced || chip !== 'ALL' ? 'No employees match these choices.' : 'No employees yet. Add one, or upload payroll to bring employees in.'}
           </p>
         ) : (
           <div className="overflow-x-auto">
@@ -95,11 +132,11 @@ export function EmployeesTab() {
                 <TableRow>
                   {isDirector && <TableHead className="w-10"><span className="sr-only">Choose</span></TableHead>}
                   <TableHead>Employee</TableHead><TableHead>Campus</TableHead><TableHead>Shift</TableHead><TableHead>WhatsApp number</TableHead>
-                  <TableHead>Attendance</TableHead><TableHead className="w-28" />
+                  <TableHead>Attendance</TableHead>{payrollKnown && <TableHead>Salary</TableHead>}{payrollKnown && <TableHead>Bank</TableHead>}<TableHead className="w-28" />
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {list.data!.employees.map(e => (
+                {shown.map(e => (
                   <TableRow key={e.id}>
                     {isDirector && (
                       <TableCell>
@@ -119,6 +156,8 @@ export function EmployeesTab() {
                     </TableCell>
                     <TableCell>{e.whatsapp ? <span className="tabular-nums">{formatWhatsapp(e.whatsapp)}</span> : <Badge variant="destructive">Not registered</Badge>}</TableCell>
                     <TableCell>{e.attendanceApplicable ? <Badge>On</Badge> : <Badge variant="secondary">Off</Badge>}{!e.joiningDate && <Badge variant="destructive" className="ml-1" title="No joining date: no leave is credited">No joining date</Badge>}{e.reportsDuringVacations && <Badge variant="outline" className="ml-1" title="Works during school vacations">Vacations</Badge>}</TableCell>
+                    {payrollKnown && <TableCell>{e.lastWorkingDay ? <Badge variant="outline" title="Paid up to this day, then switched off">Leaves {e.lastWorkingDay}</Badge> : e.salarySet ? <Badge variant="secondary">Set</Badge> : <Badge variant="destructive">Missing</Badge>}</TableCell>}
+                    {payrollKnown && <TableCell>{e.bankSet ? <Badge variant="secondary">Added</Badge> : <Badge variant="destructive">Missing</Badge>}</TableCell>}
                     <TableCell>
                       <Button variant="outline" size="sm" onClick={() => setEditing(e)}><Settings2 className="mr-2 h-4 w-4" />Set up</Button>
                     </TableCell>

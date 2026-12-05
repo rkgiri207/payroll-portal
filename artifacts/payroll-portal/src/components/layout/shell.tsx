@@ -45,37 +45,38 @@ import { clearSessionDeadline } from "@/lib/session-expiration"
 import { useMe as useAttendanceAccess } from "@/pages/attendance/use-attendance"
 import { useCalcMe } from "@/pages/payroll-calc/api"
 
-type NavLinkItem = { href: string; label: string; icon: typeof FileText }
+type NavLinkItem = { href: string; label: string; icon: typeof FileText; hint?: string }
 type NavGroup = { label: string; icon: typeof FileText; items: NavLinkItem[] }
 type NavEntry = NavLinkItem | NavGroup
 const isGroup = (e: NavEntry): e is NavGroup => "items" in e
 
-const NAV_ITEMS: NavEntry[] = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/payroll", label: "Upload Payroll", icon: Banknote },
-  { href: "/payroll/history", label: "Payroll History", icon: History },
-  { href: "/payslips", label: "Payslips", icon: FileText },
+const DASHBOARD_NAV: NavLinkItem = { href: "/", label: "Dashboard", icon: LayoutDashboard }
+
+const PAYROLL_ITEMS: NavLinkItem[] = [
+  { href: "/payroll", label: "Upload Payroll", icon: Banknote, hint: "Upload a month's payroll file" },
+  { href: "/payroll/history", label: "Payroll History", icon: History, hint: "Past payroll runs" },
+  { href: "/payslips", label: "Payslips", icon: FileText, hint: "View and share payslips" },
 ]
 
-const CALC_NAV: NavLinkItem = { href: "/payroll-calc", label: "Payroll Calculator", icon: Calculator }
+const CALC_NAV: NavLinkItem = { href: "/payroll-calc", label: "Payroll Calculator", icon: Calculator, hint: "Work out the month's salaries" }
 
-// Attendance and leave pages are grouped under two menus so the bar always fits on one line.
+// Attendance and leave pages are grouped under menus so the bar always fits on one line.
 const ATTENDANCE_NAV: NavEntry[] = [
   {
     label: "Attendance", icon: ClipboardCheck,
     items: [
-      { href: "/attendance", label: "Today", icon: ClipboardCheck },
-      { href: "/attendance/messages", label: "WhatsApp Messages", icon: MessageSquare },
-      { href: "/attendance/setup", label: "Setup", icon: Settings },
+      { href: "/attendance", label: "Today", icon: ClipboardCheck, hint: "Who is in, late or absent" },
+      { href: "/attendance/messages", label: "WhatsApp Messages", icon: MessageSquare, hint: "What people sent and our replies" },
+      { href: "/attendance/setup", label: "Setup", icon: Settings, hint: "Campuses, shifts, employees" },
     ],
   },
   {
     label: "Leave", icon: CalendarDays,
     items: [
-      { href: "/leave/requests", label: "Leave Requests", icon: ClipboardList },
-      { href: "/leave/calendar", label: "Holiday Calendar", icon: CalendarDays },
-      { href: "/leave/policies", label: "Leave Policies", icon: Scale },
-      { href: "/leave/reports", label: "Reports", icon: FileSpreadsheet },
+      { href: "/leave/requests", label: "Leave Requests", icon: ClipboardList, hint: "Approve or reject requests" },
+      { href: "/leave/calendar", label: "Holiday Calendar", icon: CalendarDays, hint: "Holidays and weekly offs" },
+      { href: "/leave/policies", label: "Leave Policies", icon: Scale, hint: "Leave types and rules" },
+      { href: "/leave/reports", label: "Reports", icon: FileSpreadsheet, hint: "Balances and usage" },
     ],
   },
 ]
@@ -95,8 +96,8 @@ export function LayoutShell({ children }: { children: ReactNode }) {
   // The Payroll Calculator item appears only for a signed-in Director or Admin.
   const calcAccess = useCalcMe()
   const navItems: NavEntry[] = [
-    ...NAV_ITEMS,
-    ...(calcAccess.data ? [CALC_NAV] : []),
+    DASHBOARD_NAV,
+    { label: "Payroll", icon: Banknote, items: [...PAYROLL_ITEMS, ...(calcAccess.data ? [CALC_NAV] : [])] },
     ...(attendanceAccess.data ? ATTENDANCE_NAV : []),
   ]
   
@@ -177,44 +178,52 @@ export function LayoutShell({ children }: { children: ReactNode }) {
             <span className="truncate text-sm sm:text-base">{appName}</span>
           </Link>
 
-          <nav className="hidden min-w-0 flex-1 items-center justify-center gap-1 lg:flex">
+          <nav className="hidden min-w-0 flex-1 items-stretch justify-start gap-0.5 self-stretch lg:flex">
           {navItems.map((entry) => {
             const linkClass = (active: boolean) => cn(
-              "flex items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition-all duration-200",
-              active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+              "flex items-center gap-2 whitespace-nowrap border-b-2 px-3.5 text-sm font-medium transition-colors duration-150 outline-none focus-visible:bg-accent",
+              active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground",
             )
+            const iconClass = (active: boolean) => cn("h-4 w-4", active && "text-primary")
             if (isGroup(entry)) {
               const active = entry.items.some(i => isActivePath(location, i.href))
               return (
                 <DropdownMenu key={entry.label}>
                   <DropdownMenuTrigger asChild>
                     <button type="button" className={linkClass(active)} data-testid={`nav-group-${entry.label.toLowerCase()}`}>
-                      <entry.icon className="h-4 w-4" />
+                      <entry.icon className={iconClass(active)} />
                       {entry.label}
-                      <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+                      <ChevronDown className="h-3 w-3 opacity-70" />
                     </button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-52">
-                    {entry.items.map((item) => (
-                      <DropdownMenuItem key={item.href} asChild>
-                        <Link href={item.href} className={cn("cursor-pointer", isActivePath(location, item.href) && "font-semibold")} data-testid={`nav-item-${item.label.toLowerCase().replace(/s+/g, '-')}`}>
-                          <item.icon className="h-4 w-4" />
-                          {item.label}
-                        </Link>
-                      </DropdownMenuItem>
-                    ))}
+                  <DropdownMenuContent align="start" className="w-64 p-1.5">
+                    {entry.items.map((item) => {
+                      const here = isActivePath(location, item.href)
+                      return (
+                        <DropdownMenuItem key={item.href} asChild className={cn("rounded-md py-2", here && "bg-primary/10")}>
+                          <Link href={item.href} className="cursor-pointer items-start gap-3" data-testid={`nav-item-${item.label.toLowerCase().replace(/\s+/g, '-')}`}>
+                            <item.icon className={cn("mt-0.5 h-4 w-4", here ? "text-primary" : "text-muted-foreground")} />
+                            <span className="flex flex-col leading-tight">
+                              <span className={cn("text-sm", here && "font-semibold")}>{item.label}</span>
+                              {item.hint && <span className="text-xs text-muted-foreground">{item.hint}</span>}
+                            </span>
+                          </Link>
+                        </DropdownMenuItem>
+                      )
+                    })}
                   </DropdownMenuContent>
                 </DropdownMenu>
               )
             }
+            const active = isActivePath(location, entry.href)
             return (
               <Link
                 key={entry.href}
                 href={entry.href}
-                data-testid={`nav-item-${entry.label.toLowerCase().replace(/s+/g, '-')}`}
-                className={linkClass(isActivePath(location, entry.href))}
+                data-testid={`nav-item-${entry.label.toLowerCase().replace(/\s+/g, '-')}`}
+                className={linkClass(active)}
               >
-                <entry.icon className="h-4 w-4" />
+                <entry.icon className={iconClass(active)} />
                 {entry.label}
               </Link>
             )
@@ -224,20 +233,15 @@ export function LayoutShell({ children }: { children: ReactNode }) {
           <div className="ml-auto flex shrink-0 items-center">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="h-10 max-w-[15rem] gap-2 border border-border px-2 sm:px-3" data-testid="profile-menu-trigger">
-                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-secondary text-xs font-bold text-secondary-foreground">
+                <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full" aria-label="Account menu" data-testid="profile-menu-trigger">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-secondary text-xs font-bold text-secondary-foreground">
                     {userInitials}
                   </span>
-                  <span className="hidden min-w-0 flex-col items-start leading-tight xl:flex">
-                    <span className="max-w-28 truncate text-sm font-medium">{appName}</span>
-                    <span className="max-w-36 truncate text-xs text-muted-foreground">{user.email}</span>
-                  </span>
-                  <ChevronDown className="hidden h-4 w-4 text-muted-foreground sm:block" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64">
                 <DropdownMenuLabel className="font-normal">
-                  <span className="block font-semibold">{appName}</span>
+                  <span className="block font-semibold">{user.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />

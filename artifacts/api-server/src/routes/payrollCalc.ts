@@ -16,7 +16,7 @@ import { cbxCheck, cbxFile, commitImport, listBank, previewImport, saveBank, val
 import { istParts } from '../lib/attendance/time';
 import { addExtras, changeExtra, validateAddExtras, validateAmount } from '../lib/payrollCalc/extraEarnings';
 import { getPanel, setLastWorkingDay, updateDetails, validateDetails } from '../lib/payrollCalc/employeePanel';
-import { applyIncrement, defaultIncrementMonth, listHistory, previewIncrement, validateIncrement } from '../lib/payrollCalc/salaryHistory';
+import { applyIncrement, carryGrossForward, defaultIncrementMonth, listHistory, previewIncrement, validateIncrement } from '../lib/payrollCalc/salaryHistory';
 import { commitRows, matchRows, MAX_IMPORT_BYTES, parseSalaryWorkbook } from '../lib/payrollCalc/salaryImport';
 
 /**
@@ -157,9 +157,17 @@ router.patch('/payroll-calc/lines/:id', handle(async (req, res) => {
   if (!id) return bad(res, 'Invalid line');
   const patch = validatePatch(req.body);
   if (!patch.ok) return bad(res, patch.error);
+  const forward = (req.body as { scope?: unknown })?.scope === 'FORWARD' && patch.value.monthlyGross !== undefined;
+  if (forward && actorOf(res).role !== 'DIRECTOR') return bad(res, 'Only the Director can change the salary for later months', 403);
   const result = await updateLine(db, id, patch.value, patch.reason, actorOf(res).userId);
   if (!result.ok) return bad(res, result.error, result.status);
-  res.json({ line: result.line, totals: result.totals });
+  let salaryChanged = false;
+  if (forward) {
+    const carried = await carryGrossForward(db, id, actorOf(res).userId);
+    if (!carried.ok) return bad(res, carried.error, carried.status);
+    salaryChanged = carried.changed;
+  }
+  res.json({ line: result.line, totals: result.totals, salaryChanged });
 }));
 
 // ── Taking people off a month's sheet, and putting them back ──────────────────

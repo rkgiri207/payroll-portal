@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
-import { calcGet, calcPatch, calcPost, calcPut, errorText, panelKeys, type DraftLine, type EmployeePanel } from './api';
+import { calcGet, calcPatch, calcPost, calcPut, calcKeys, errorText, panelKeys, type DraftLine, type EmployeePanel } from './api';
 import { AddEarningDialog } from './add-earning-dialog';
 import { daysText, editFormOf, monthLabel, monthWords, patchFromForm, rupees, type EditForm } from './helpers';
 import { IncrementDialog } from './increment-dialog';
@@ -27,15 +27,17 @@ export function MonthTab({ line, canEdit, isDirector, onChanged, onClose }: { li
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const [reason, setReason] = useState('');
+  const [forward, setForward] = useState(false);
+  const grossChanged = Number(form.monthlyGross) !== line.monthlyGross && form.monthlyGross.trim() !== '' && Number.isFinite(Number(form.monthlyGross));
   const set = <K extends keyof EditForm>(key: K, value: EditForm[K]) => setForm(f => ({ ...f, [key]: value }));
 
   const save = useMutation({
     mutationFn: async () => {
       const built = patchFromForm(form, line);
       if (!built.ok) throw new Error(built.error);
-      return calcPatch<{ line: DraftLine }>(`/lines/${line.id}`, built.patch);
+      return calcPatch<{ line: DraftLine; salaryChanged?: boolean }>(`/lines/${line.id}`, grossChanged && forward ? { ...built.patch, scope: 'FORWARD' } : built.patch);
     },
-    onSuccess: r => { toast({ title: 'Saved', description: `${line.employeeName}: net pay is now ₹${rupees(r.line.net)}` }); onChanged(); onClose(); },
+    onSuccess: r => { toast({ title: 'Saved', description: `${line.employeeName}: net pay is now ₹${rupees(r.line.net)}${grossChanged ? (r.salaryChanged ? '. The new salary also applies to later months.' : '. The salary record is unchanged, so this applies to this month only.') : ''}` }); onChanged(); onClose(); },
     onError: e => setError(errorText(e)),
   });
   const remove = useMutation({
@@ -50,7 +52,7 @@ export function MonthTab({ line, canEdit, isDirector, onChanged, onClose }: { li
   return (
     <form className="space-y-4" onSubmit={e => { e.preventDefault(); setError(null); save.mutate(); }}>
       <div className="grid gap-4 sm:grid-cols-2">
-        {field('m-gross', 'Monthly gross (₹)', 'monthlyGross')}
+        {field('m-gross', 'Monthly gross (₹)', 'monthlyGross', 'Changing it here changes this month only, unless you choose otherwise below')}
         {field('m-days', 'Days payable', 'daysPayable', 'Out of the standard days')}
         {field('m-working', 'Working days this month', 'workingDays', 'LOP per day = gross ÷ this')}
         {field('m-lop', 'LOP days', 'lopDays', `Unpaid leave ${daysText(line.leaveLopDays)} + lates ${daysText(line.lateLopDays)} (${line.lateCount} lates)`)}
@@ -71,6 +73,15 @@ export function MonthTab({ line, canEdit, isDirector, onChanged, onClose }: { li
         <div><span className="text-xs text-muted-foreground">PT / LOP</span><div className="tabular-nums">{rupees(line.pt)} / {rupees(line.lop)}</div></div>
         <div className="sm:col-span-4"><span className="text-xs text-muted-foreground">Net pay</span><div className="text-lg font-semibold tabular-nums">₹{rupees(line.net)}</div></div>
       </div>
+      {canEdit && grossChanged && (
+        <div className="space-y-2 rounded-md border border-amber-500/50 p-3" data-testid="gross-scope">
+          <p className="text-sm font-medium">The gross is different from the salary record. Where should it apply?</p>
+          <label className="flex items-center gap-2 text-sm"><input type="radio" name="gross-scope" checked={!forward} onChange={() => setForward(false)} />Only this month</label>
+          {isDirector
+            ? <label className="flex items-center gap-2 text-sm"><input type="radio" name="gross-scope" checked={forward} onChange={() => setForward(true)} />This month and all later months (updates the salary record; earlier months keep the old salary)</label>
+            : <p className="text-xs text-muted-foreground">Only the Director can change the salary for later months.</p>}
+        </div>
+      )}
       {canEdit && <Field label="Reason (optional, kept in the audit log)"><Input value={form.reason} onChange={e => set('reason', e.target.value)} maxLength={300} /></Field>}
       {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
       {canEdit && <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save and recalculate'}</Button>}
@@ -247,7 +258,7 @@ export function EmployeePanelDialog({ line, role, onClose, onChanged }: { line: 
   const panel = useQuery({ queryKey: panelKeys.panel(line.id), retry: false, queryFn: () => calcGet<EmployeePanel>(`/lines/${line.id}/employee`) });
   const isDirector = role === 'DIRECTOR';
   const open = panel.data?.draftStatus === 'DRAFT';
-  const changed = () => { void client.invalidateQueries({ queryKey: panelKeys.panel(line.id) }); onChanged(); };
+  const changed = () => { void client.invalidateQueries({ queryKey: panelKeys.panel(line.id) }); void client.invalidateQueries({ queryKey: calcKeys.salary }); onChanged(); };
 
   return (
     <Dialog open onOpenChange={o => { if (!o) onClose(); }}>

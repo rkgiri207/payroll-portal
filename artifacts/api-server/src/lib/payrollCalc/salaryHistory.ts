@@ -203,3 +203,31 @@ export async function defaultIncrementMonth(q: Queryable, today: string): Promis
 }
 
 
+
+/** "This month and later months": make the gross on a sheet line the person's salary from that sheet's month. Earlier months keep their salary. */
+export async function carryGrossForward(pool: PoolLike, lineId: number, userId: number): Promise<{ ok: true; changed: boolean } | { ok: false; error: string; status: number }> {
+  return withTransaction(pool, async q => {
+    const found = await q.query<{ employee_id: number; monthly_gross: string | number; pay_year: number; pay_month: number }>(
+      `select l.employee_id, l.monthly_gross, d.pay_year, d.pay_month from payroll_draft_lines l join payroll_drafts d on d.id = l.draft_id where l.id = $1`, [lineId]);
+    const r = found.rows[0];
+    if (!r) return { ok: false as const, error: 'Line not found', status: 404 };
+    const from = `${r.pay_year}-${String(r.pay_month).padStart(2, '0')}-01`;
+    const gross = Number(r.monthly_gross);
+    const before = await q.query<{ monthly_gross: string | number }>(
+      `select monthly_gross from employee_salary_history where employee_id = $1 and effective_month <= $2::date order by effective_month desc limit 1`, [r.employee_id, from]);
+    const old = before.rows[0] ? Number(before.rows[0].monthly_gross) : null;
+    if (old === gross) return { ok: true as const, changed: false };
+    await q.query(
+      `insert into employee_salary_history (employee_id, effective_month, monthly_gross, note, created_by) values ($1, $2::date, $3, 'Changed on the payroll sheet', $4)
+       on conflict (employee_id, effective_month) do update set monthly_gross = excluded.monthly_gross, note = excluded.note, created_by = excluded.created_by`,
+      [r.employee_id, from, gross, userId]);
+    await q.query(
+      `update employee_salary_setup set monthly_gross = (select h.monthly_gross from employee_salary_history h where h.employee_id = $1 order by h.effective_month desc limit 1),
+              updated_at = now(), updated_by = $2 where employee_id = $1`, [r.employee_id, userId]);
+    await writeAudit(q, {
+      actorType: 'USER', actorUserId: userId, action: 'PAYROLL_SALARY_FROM_SHEET', entityType: 'employee_salary_history', entityId: String(r.employee_id),
+      oldValue: { monthlyGross: old }, newValue: { monthlyGross: gross, effectiveMonth: from },
+    });
+    return { ok: true as const, changed: true };
+  });
+}

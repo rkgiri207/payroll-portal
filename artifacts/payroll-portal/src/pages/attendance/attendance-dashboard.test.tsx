@@ -260,6 +260,9 @@ test('the employee profile shows registration, campuses and the attendance histo
   assert.ok(!/later phase/.test(html), 'the history is no longer promised for later');
   assert.ok(!/View selfie/.test(html));                // selfies are never on the ordinary profile
   assert.match(render(<ProfileView profile={{ ...profile, assignments: [], registration: null, recentEvents: [] }} />), /Not registered[\s\S]*No campus assigned[\s\S]*Attendance history/);
+  // Leave has its own tab, so the attendance tab no longer repeats it.
+  assert.match(html, />Leave</);
+  assert.ok(!/data-testid="history-leave"/.test(html) && !/data-testid="history-ledger"/.test(html) && !/data-testid="history-permissions"/.test(html), 'leave sections moved to the Leave tab');
   // Salary and Bank tabs: only for the right roles.
   assert.ok(!/>Salary</.test(html) && !/>Bank</.test(html), 'no pay tabs for an ordinary viewer');
   const admin = render(<ProfileView profile={profile} canSeePay />);

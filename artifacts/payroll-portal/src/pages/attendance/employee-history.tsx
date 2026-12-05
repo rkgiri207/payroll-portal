@@ -25,8 +25,8 @@ const range = (a: string, b: string) => (a === b ? dayLabel(a) : `${dayLabel(a)}
 type DialogState = { kind: 'add'; date: string; type: 'IN' | 'OUT' } | { kind: 'cancel'; eventId: string; label: string } | null;
 
 /** The month, given data. Separate from the page so it can be tested without a network. */
-export function HistoryView(props: { history: EmployeeMonth; today: string; isDirector: boolean; onAction?(action: DayAction, day: DayHistory): void }) {
-  const { history: h, today, isDirector, onAction } = props;
+export function HistoryView(props: { history: EmployeeMonth; today: string; isDirector: boolean; onAction?(action: DayAction, day: DayHistory): void; showLeave?: boolean }) {
+  const { history: h, today, isDirector, onAction, showLeave = true } = props;
   const dayByDate = new Map(h.days.map(d => [d.date, d]));
   const shown = h.days.filter(d => d.status !== null && d.status !== 'O');
   return (
@@ -108,7 +108,15 @@ export function HistoryView(props: { history: EmployeeMonth; today: string; isDi
           )}
         </div>
       </div>
+      {showLeave && <LeaveSections h={h} />}
+    </div>
+  );
+}
 
+/** Leave history, balance ledger and permissions: the leave side of the month data. */
+export function LeaveSections({ h }: { h: EmployeeMonth }) {
+  return (
+    <>
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">Leave history</CardTitle><CardDescription>The latest 50 leave requests.</CardDescription></CardHeader>
         <CardContent data-testid="history-leave">
@@ -121,7 +129,7 @@ export function HistoryView(props: { history: EmployeeMonth; today: string; isDi
                     <TableCell>{l.leaveType}</TableCell><TableCell className="whitespace-nowrap">{range(l.startDate, l.endDate)}</TableCell>
                     <TableCell>{LEAVE_DAY_WORDS[l.dayMode] ?? l.dayMode}</TableCell>
                     <TableCell className="text-right tabular-nums">{daysText(l.totalDays)}</TableCell><TableCell className="text-right tabular-nums">{daysText(l.lopDays)}</TableCell>
-                    <TableCell><Badge variant={l.status === 'APPROVED' ? 'secondary' : 'outline'}>{l.status.charAt(0) + l.status.slice(1).toLowerCase()}</Badge></TableCell>
+                    <TableCell><Badge variant={l.status === 'APPROVED' ? 'success' : l.status === 'PENDING' ? 'warning' : l.status === 'REJECTED' ? 'destructive' : 'outline'}>{l.status.charAt(0) + l.status.slice(1).toLowerCase()}</Badge></TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -168,7 +176,7 @@ export function HistoryView(props: { history: EmployeeMonth; today: string; isDi
                 {h.permissions.map(p => (
                   <TableRow key={p.id} data-testid="history-permission-row">
                     <TableCell>{dayLabel(p.date)}</TableCell><TableCell className="tabular-nums">{p.startTime} to {p.endTime}</TableCell>
-                    <TableCell><Badge variant={p.status === 'APPROVED' ? 'secondary' : 'outline'}>{p.status.charAt(0) + p.status.slice(1).toLowerCase()}</Badge></TableCell>
+                    <TableCell><Badge variant={p.status === 'APPROVED' ? 'success' : p.status === 'PENDING' ? 'warning' : p.status === 'REJECTED' ? 'destructive' : 'outline'}>{p.status.charAt(0) + p.status.slice(1).toLowerCase()}</Badge></TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -176,12 +184,40 @@ export function HistoryView(props: { history: EmployeeMonth; today: string; isDi
           )}
         </CardContent>
       </Card>
+    </>
+  );
+}
+
+/** The leave tab of the profile: balances, requests, ledger and permissions for the current academic year. */
+export function EmployeeLeave({ employeeId }: { employeeId: number }) {
+  const month = todayIst().slice(0, 7);
+  const q = useQuery({
+    queryKey: ['attendance', 'history', employeeId, month] as const,
+    queryFn: () => adminGet<EmployeeMonth>(`/employees/${employeeId}/history?month=${month}`),
+    staleTime: 15_000, retry: false,
+  });
+  if (q.isLoading) return <p className="py-8 text-center text-sm text-muted-foreground">Loading leave…</p>;
+  if (q.isError) return <Alert variant="destructive"><AlertDescription>{errorText(q.error)}</AlertDescription></Alert>;
+  if (!q.data) return null;
+  const h = q.data;
+  const taken = h.leave.filter(l => l.status === 'APPROVED').reduce((n, l) => n + l.totalDays, 0);
+  const waiting = h.leave.filter(l => l.status === 'PENDING').length;
+  return (
+    <div className="space-y-6" data-testid="employee-leave">
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="leave-summary">
+        {h.balances.map(b => (
+          <Card key={b.leaveType}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{b.leaveType}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{daysText(b.balance)}</p><p className="text-xs text-muted-foreground">days left</p></CardContent></Card>
+        ))}
+        <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Taken (approved)</p><p className="mt-1 text-2xl font-semibold tabular-nums">{daysText(taken)}</p><p className="text-xs text-muted-foreground">days</p></CardContent></Card>
+        <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Waiting for a decision</p><p className={cn('mt-1 text-2xl font-semibold tabular-nums', waiting > 0 && 'text-warning')}>{waiting}</p><p className="text-xs text-muted-foreground">{waiting === 1 ? 'request' : 'requests'}</p></CardContent></Card>
+      </section>
+      <LeaveSections h={h} />
     </div>
   );
 }
 
 /** The employee's month: pick a month, see the numbers, the calendar and the history, and download it. */
-export function EmployeeHistory({ employeeId, employeeName, isDirector }: { employeeId: number; employeeName: string; isDirector: boolean }) {
+export function EmployeeHistory({ employeeId, employeeName, isDirector, showLeave = true }: { employeeId: number; employeeName: string; isDirector: boolean; showLeave?: boolean }) {
   const today = todayIst();
   const { toast } = useToast();
   const [month, setMonth] = useState(today.slice(0, 7));
@@ -224,7 +260,7 @@ export function EmployeeHistory({ employeeId, employeeName, isDirector }: { empl
       <CardContent>
         {q.isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading the month…</p>}
         {q.isError && <Alert variant="destructive"><AlertDescription>{errorText(q.error)}</AlertDescription></Alert>}
-        {q.data && <HistoryView history={q.data} today={today} isDirector={isDirector} onAction={act} />}
+        {q.data && <HistoryView history={q.data} today={today} isDirector={isDirector} onAction={act} showLeave={showLeave} />}
       </CardContent>
       {dialog?.kind === 'add' && (
         <ManualEntryDialog key={`${dialog.date}-${dialog.type}`} employeeId={employeeId} employeeName={employeeName} date={dialog.date} type={dialog.type} open onClose={() => setDialog(null)} />

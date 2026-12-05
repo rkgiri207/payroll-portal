@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { calcGet, type HistoryRow, type SalaryRow, type BankRow } from '../payroll-calc/api';
 import { formatINR } from '@/lib/format';
 import { adminGet, type EmployeeProfile } from './api';
-import { EmployeeHistory } from './employee-history';
+import { EmployeeHistory, EmployeeLeave } from './employee-history';
 import { formatDay } from './dashboard-helpers';
 import { AccessMessage } from './setup';
 import { errorText, keys, useMe } from './use-attendance';
@@ -83,6 +83,7 @@ export function ProfileView({ profile, isDirector = false, canSeePay = false }: 
       <Tabs defaultValue="attendance">
         <TabsList>
           <TabsTrigger value="attendance">Attendance</TabsTrigger>
+          <TabsTrigger value="leave">Leave</TabsTrigger>
           {canSeePay && <TabsTrigger value="salary">Salary</TabsTrigger>}
           {isDirector && <TabsTrigger value="bank">Bank</TabsTrigger>}
         </TabsList>
@@ -111,8 +112,9 @@ export function ProfileView({ profile, isDirector = false, canSeePay = false }: 
         </Card>
       </div>
 
-      <EmployeeHistory employeeId={e.id} employeeName={e.employeeName} isDirector={isDirector} />
+      <EmployeeHistory employeeId={e.id} employeeName={e.employeeName} isDirector={isDirector} showLeave={false} />
         </TabsContent>
+        <TabsContent value="leave" className="mt-4"><EmployeeLeave employeeId={e.id} /></TabsContent>
         {canSeePay && <TabsContent value="salary" className="mt-4"><SalaryPane employeeId={e.id} /></TabsContent>}
         {isDirector && <TabsContent value="bank" className="mt-4"><BankPane employeeId={e.id} /></TabsContent>}
       </Tabs>

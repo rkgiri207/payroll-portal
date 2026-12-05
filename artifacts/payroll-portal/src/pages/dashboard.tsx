@@ -227,7 +227,7 @@ export function QuickActions({ showPayroll, showAttendance }: { showPayroll: boo
       <CardHeader className="pb-2"><CardTitle className="text-base">Quick actions</CardTitle></CardHeader>
       <CardContent className="grid grid-cols-2 gap-2">
         {links.map(l => (
-          <Button key={l.href} asChild variant="outline" className="justify-start"><Link href={l.href}><l.icon className="mr-2 h-4 w-4" />{l.label}</Link></Button>
+          <Button key={l.href} asChild variant="outline" className="h-auto min-h-10 min-w-0 justify-start whitespace-normal py-2 text-left"><Link href={l.href}><l.icon className="mr-2 h-4 w-4 shrink-0" /><span className="min-w-0 leading-tight">{l.label}</span></Link></Button>
         ))}
       </CardContent>
     </Card>

@@ -1,4 +1,6 @@
+import { deactivateLeavers } from '../employeeLeaving';
 import type { Queryable } from './db';
+import { istParts } from './time';
 import { groupOf } from './shiftGroupSql';
 import type { ShiftRow } from './shift';
 
@@ -19,6 +21,8 @@ export async function findEmployeeByWhatsApp(
   q: Queryable,
   e164: string,
 ): Promise<RegisteredEmployee | null> {
+  // Someone whose last working day has passed must not get in during the gap before the 5-minute sweep.
+  await deactivateLeavers(q, istParts(new Date()).workDate);
   const { rows } = await q.query<{ id: number; employee_code: string; employee_name: string }>(
     `select e.id, e.employee_code, e.employee_name
        from attendance_employees ae

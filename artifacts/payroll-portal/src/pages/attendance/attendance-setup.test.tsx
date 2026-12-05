@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { Router } from 'wouter';
 import {
   ApiError, describeWeekdays, formatWhatsapp, shiftStatuses, todayIst,
   type Campus, type ChecklistItem, type EmployeeRow, type Me, type SettingRow, type SetupStatus, type Shift,
@@ -149,7 +150,7 @@ test('campuses tab with no campuses invites the first one', () => {
 });
 
 test('employees tab shows number, campus and attendance status, and flags what is missing', () => {
-  const html = render(<EmployeesTab />, c => {
+  const html = render(<Router ssrPath="/"><EmployeesTab /></Router>, c => {
     c.setQueryData(keys.employees('page=1&limit=50&status=ACTIVE'), { employees: employees, total: 2 });
     c.setQueryData(keys.campuses, campuses);
   });

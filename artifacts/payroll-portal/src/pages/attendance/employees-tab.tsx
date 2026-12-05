@@ -1,3 +1,4 @@
+import { Link } from 'wouter';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarClock, Download, Plus, Search, Settings2 } from 'lucide-react';
@@ -144,7 +145,7 @@ export function EmployeesTab({ standalone = false }: { standalone?: boolean } = 
                       </TableCell>
                     )}
                     <TableCell>
-                      <div className="font-medium">{e.employeeName}{e.status !== 'ACTIVE' && <Badge variant="secondary" className="ml-2">Inactive</Badge>}</div>
+                      <div className="font-medium"><Link href={`/attendance/employees/${e.id}`} className="hover:text-primary hover:underline">{e.employeeName}</Link>{e.status !== 'ACTIVE' && <Badge variant="secondary" className="ml-2">Inactive</Badge>}</div>
                       <div className="text-xs text-muted-foreground">{e.employeeCode}{e.designation ? ` · ${e.designation}` : ''}</div>
                     </TableCell>
                     <TableCell>

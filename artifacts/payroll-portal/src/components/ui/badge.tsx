@@ -2,25 +2,22 @@ import * as React from 'react';
 import { cn } from '@/lib/utils';
 import { cva, type VariantProps } from 'class-variance-authority';
 
+/**
+ * Status labels. One look everywhere: a small pill with a tinted background.
+ * success = green (good, done), warning = yellow (needs a look), destructive = red (missing, failed).
+ * default, secondary and outline are for neutral labels.
+ */
 const badgeVariants = cva(
-  // @replit
-  // Whitespace-nowrap: Badges should never wrap.
-  'whitespace-nowrap inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2' +
-    ' hover-elevate ',
+  'whitespace-nowrap inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2',
   {
     variants: {
       variant: {
-        default:
-          // @replit shadow-xs instead of shadow, no hover because we use hover-elevate
-          'border-transparent bg-primary text-primary-foreground shadow-xs',
-        secondary:
-          // @replit no hover because we use hover-elevate
-          'border-transparent bg-secondary text-secondary-foreground',
-        destructive:
-          // @replit shadow-xs instead of shadow, no hover because we use hover-elevate
-          'border-transparent bg-destructive text-destructive-foreground shadow-xs',
-        // @replit shadow-xs" - use badge outline variable
-        outline: 'text-foreground border [border-color:var(--badge-outline)]',
+        default: 'border-primary/30 bg-primary/15 text-primary',
+        secondary: 'border-border bg-muted text-muted-foreground',
+        success: 'border-success/40 bg-success/10 text-success',
+        warning: 'border-warning/40 bg-warning/10 text-warning',
+        destructive: 'border-destructive/40 bg-destructive/10 text-destructive',
+        outline: 'border-border text-muted-foreground',
       },
     },
     defaultVariants: {

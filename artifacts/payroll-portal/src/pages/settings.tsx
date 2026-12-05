@@ -50,7 +50,7 @@ export default function SettingsPage() {
     <div className="space-y-8" data-testid="page-settings">
       <PageHeader title="Administrative Settings" subtitle="Manage organizational profile and system preferences." trail={[{ label: 'Administrative Settings' }]} />
 
-      <div className="grid gap-8">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         <CompanyIdentitySection defaultName={settings?.companyName || ""} defaultAddress={settings?.address || ""} />
         <CompanyLogoSection logoPath={settings?.logoPath} />
       </div>

@@ -5,7 +5,6 @@ import { useListPayrollRuns, getListPayrollRunsQueryKey } from '@workspace/api-c
 import { formatDate, formatINR, monthName } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Skeleton } from '@/components/ui/skeleton';
 import { UploadCloud, Eye } from 'lucide-react';
@@ -29,9 +28,9 @@ export default function PayrollHistoryPage() {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'IMPORTED':
-        return <Badge className="bg-green-600 hover:bg-green-600/80 text-white border-transparent">Imported</Badge>;
+        return <Badge variant="success">Imported</Badge>;
       case 'VALIDATED':
-        return <Badge className="bg-yellow-500 hover:bg-yellow-500/80 text-white border-transparent">Validated</Badge>;
+        return <Badge variant="warning">Validated</Badge>;
       case 'CANCELLED':
         return <Badge variant="destructive">Cancelled</Badge>;
       case 'DRAFT':
@@ -50,22 +49,13 @@ export default function PayrollHistoryPage() {
         </Button>
       </div>
 
-      <div className="flex items-center gap-4 bg-card p-4 rounded-md border w-full sm:w-auto">
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-full sm:w-[200px]" data-testid="select-status-filter">
-            <SelectValue placeholder="Filter by Status" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Statuses</SelectItem>
-            <SelectItem value="IMPORTED">Imported</SelectItem>
-            <SelectItem value="VALIDATED">Validated</SelectItem>
-            <SelectItem value="DRAFT">Draft</SelectItem>
-            <SelectItem value="CANCELLED">Cancelled</SelectItem>
-          </SelectContent>
-        </Select>
+      <div className="flex flex-wrap items-center gap-2" data-testid="select-status-filter" role="group" aria-label="Filter by status">
+        {([['all', 'All'], ['IMPORTED', 'Imported'], ['VALIDATED', 'Validated'], ['DRAFT', 'Draft'], ['CANCELLED', 'Cancelled']] as const).map(([key, label]) => (
+          <Button key={key} size="sm" variant={statusFilter === key ? 'default' : 'outline'} className="h-8 rounded-full" aria-pressed={statusFilter === key} onClick={() => setStatusFilter(key)}>{label}</Button>
+        ))}
       </div>
 
-      <div className="bg-card rounded-md border">
+      <div className="bg-card rounded-xl border overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
@@ -109,17 +99,17 @@ export default function PayrollHistoryPage() {
               </TableRow>
             ) : (
               runs.map((run) => (
-                <TableRow key={run.id} data-testid={`row-run-${run.id}`}>
-                  <TableCell className="font-medium">{monthName(run.payrollMonth)} {run.payrollYear}</TableCell>
-                  <TableCell className="text-right">{run.employeeCount || 0}</TableCell>
-                  <TableCell className="text-right text-muted-foreground">{formatINR(run.totalGross)}</TableCell>
-                  <TableCell className="text-right text-muted-foreground">{formatINR(run.totalDeductions)}</TableCell>
-                  <TableCell className="text-right font-medium">{formatINR(run.totalNet)}</TableCell>
+                <TableRow key={run.id} data-testid={`row-run-${run.id}`} className="cursor-pointer" onClick={() => setLocation(`/payroll/runs/${run.id}`)}>
+                  <TableCell className="font-semibold">{monthName(run.payrollMonth)} {run.payrollYear}</TableCell>
+                  <TableCell className="text-right tabular-nums">{run.employeeCount || 0}</TableCell>
+                  <TableCell className="text-right tabular-nums text-muted-foreground">{formatINR(run.totalGross)}</TableCell>
+                  <TableCell className="text-right tabular-nums text-muted-foreground">{formatINR(run.totalDeductions)}</TableCell>
+                  <TableCell className="text-right tabular-nums font-semibold">{formatINR(run.totalNet)}</TableCell>
                   <TableCell>{getStatusBadge(run.status)}</TableCell>
                   <TableCell>{run.uploadedByName || 'System'}</TableCell>
                   <TableCell>{formatDate(run.createdAt)}</TableCell>
                   <TableCell className="text-right">
-                    <Button variant="ghost" size="sm" asChild data-testid={`btn-view-${run.id}`}>
+                    <Button variant="ghost" size="sm" asChild data-testid={`btn-view-${run.id}`} onClick={e => e.stopPropagation()}>
                       <Link href={`/payroll/runs/${run.id}`}>
                         <Eye className="mr-2 h-4 w-4" />
                         View

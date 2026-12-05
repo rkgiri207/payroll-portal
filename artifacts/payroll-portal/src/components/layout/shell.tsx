@@ -30,6 +30,7 @@ import { Button } from "@/components/ui/button"
 import { useLogout, useGetCompanySettings, useGetMe, getGetMeQueryKey } from "@workspace/api-client-react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { CommandPalette } from "@/components/command-palette"
+import { unseenFailures, useFailuresSeenAt } from "@/lib/seen"
 import { adminGet, type Dashboard } from "@/pages/attendance/api"
 import { keys as attendanceKeys } from "@/pages/attendance/use-attendance"
 import {
@@ -106,7 +107,8 @@ export function LayoutShell({ children }: { children: ReactNode }) {
     queryKey: attendanceKeys.dashboardDay(null), enabled: Boolean(attendanceAccess.data), retry: false, staleTime: 30_000,
     refetchInterval: 60_000, refetchIntervalInBackground: false, queryFn: () => adminGet<Dashboard>("/dashboard"),
   })
-  const failedReplies = waiting.data?.alertProblems.filter(p => p.status === "FAILED").length ?? 0
+  const failuresSeenAt = useFailuresSeenAt()
+  const failedReplies = unseenFailures(waiting.data?.alertProblems ?? [], failuresSeenAt, Date.now())
   const pendingRequests = (waiting.data?.leave.pendingLeave ?? 0) + (waiting.data?.leave.pendingPermission ?? 0)
   const withBadges = (entry: NavEntry): NavEntry => {
     if (!isGroup(entry)) return entry

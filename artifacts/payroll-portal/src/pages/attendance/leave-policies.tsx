@@ -55,7 +55,7 @@ export default function LeavePoliciesPage() {
         </Alert>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3">
             <span className="text-sm font-medium">Academic year</span>
             <Select value={yearId === null ? undefined : String(yearId)} onValueChange={v => setYearId(Number(v))}>
               <SelectTrigger className="w-48" aria-label="Academic year"><SelectValue placeholder="Choose a year" /></SelectTrigger>

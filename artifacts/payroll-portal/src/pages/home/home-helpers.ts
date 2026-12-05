@@ -60,3 +60,45 @@ export function payrollStepIndex(draft: { status: string } | null | undefined, s
   if (draft) return 2; // the sheet exists; the person is checking it
   return salariesSet ? 1 : 0;
 }
+
+// ── Coming up ─────────────────────────────────────────────────────────────────
+export interface UpcomingHoliday { name: string; kind: string; startDate: string; endDate: string }
+export interface UpcomingLeave { employeeId: number; startDate: string; endDate: string }
+export interface ComingRow { key: string; title: string; when: string; pill: string; tone: 'warn' | 'neutral'; href: string; sort: string }
+
+const addDaysIso = (iso: string, n: number): string => {
+  const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10);
+};
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+/** "Wed 9 Dec" */
+export const shortDay = (iso: string): string => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+};
+
+/** What is coming in the next 14 days: holidays, people about to start leave, and payroll not yet finalised. */
+export function comingUp(input: {
+  today: string; holidays: UpcomingHoliday[]; leaves: UpcomingLeave[];
+  payroll: { monthName: string; finalised: boolean } | null;
+}): ComingRow[] {
+  const end = addDaysIso(input.today, 14);
+  const rows: ComingRow[] = [];
+  if (input.payroll && !input.payroll.finalised) {
+    rows.push({ key: 'payroll', title: `${input.payroll.monthName} payroll is not finalised yet`, when: 'Open the payroll calculator to finish it', pill: 'Reminder', tone: 'warn', href: '/payroll-calc', sort: '0' });
+  }
+  for (const h of input.holidays) {
+    const started = h.startDate <= input.today;
+    const range = h.endDate === h.startDate ? shortDay(h.startDate) : started ? `until ${shortDay(h.endDate)}` : `${shortDay(h.startDate)} to ${shortDay(h.endDate)}`;
+    rows.push({ key: `h${h.startDate}${h.name}`, title: h.name, when: started && h.endDate !== h.startDate ? `On now, ${range}` : range, pill: h.kind === 'VACATION' ? 'Vacation' : 'Holiday', tone: 'neutral', href: '/leave/calendar', sort: `1${h.startDate > input.today ? h.startDate : input.today}` });
+  }
+  const byStart = new Map<string, Set<number>>();
+  for (const l of input.leaves) {
+    if (l.startDate <= input.today || l.startDate > end) continue;
+    const set = byStart.get(l.startDate) ?? new Set<number>(); set.add(l.employeeId); byStart.set(l.startDate, set);
+  }
+  for (const [date, set] of [...byStart.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    rows.push({ key: `l${date}`, title: `${set.size} ${set.size === 1 ? 'person' : 'people'} on approved leave`, when: `from ${shortDay(date)}`, pill: 'Leave', tone: 'neutral', href: '/leave/requests', sort: `1${date}` });
+  }
+  return rows.sort((a, b) => a.sort.localeCompare(b.sort));
+}

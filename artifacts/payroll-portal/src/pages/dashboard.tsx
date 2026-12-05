@@ -9,15 +9,16 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PageHeader } from "@/components/page-header"
+import { unseenFailures, useFailuresSeenAt } from "@/lib/seen"
 import { cn, formatDate } from "@/lib/utils"
-import { adminGet, type Dashboard, type UnmarkedEmployee } from "@/pages/attendance/api"
+import { adminGet, todayIst, type Dashboard, type UnmarkedEmployee } from "@/pages/attendance/api"
 import { formatTime } from "@/pages/attendance/dashboard-helpers"
 import { attendanceSegments, campusRate, permissionActive, istMinutes } from "@/pages/attendance/dashboard-stats"
 import { permissionRange } from "@/pages/attendance/dashboard-stats"
 import { keys as attendanceKeys, useMe as useAttendanceAccess } from "@/pages/attendance/use-attendance"
 import { calcGet, calcKeys, useCalcMe, type BankRow, type DraftListItem, type DraftView } from "@/pages/payroll-calc/api"
 import { monthLabel, previousMonth, rupees } from "@/pages/payroll-calc/helpers"
-import { attentionItems, campusPeople, greeting, PAYROLL_STEPS, payrollStepIndex, type AttentionItem } from "@/pages/home/home-helpers"
+import { attentionItems, campusPeople, comingUp, greeting, PAYROLL_STEPS, payrollStepIndex, type AttentionItem, type ComingRow, type UpcomingHoliday } from "@/pages/home/home-helpers"
 
 const TONE: Record<AttentionItem["tone"], string> = {
   hot: "border-red-500/50 bg-red-500/10",
@@ -66,7 +67,7 @@ export function CampusRow({ campus, dash, unmarked, startOpen = false }: { campu
             {campus.present} of {campus.expected} in{campus.late > 0 ? ` · ${campus.late} late` : ""}{campus.unmarked > 0 ? ` · ${campus.unmarked} not marked` : ""}
           </span>
         </span>
-        {rate !== null && <Badge variant="outline" className={cn(rate >= 90 ? "text-emerald-500" : rate >= 75 ? "text-amber-500" : "text-red-500")}>{rate}%</Badge>}
+        {rate !== null && <Badge variant={rate >= 90 ? "success" : rate >= 75 ? "warning" : "destructive"}>{rate}%</Badge>}
       </button>
       {open && (
         <div className="space-y-3 pb-3 pl-8 pr-1" data-testid="campus-people">
@@ -189,10 +190,27 @@ export function LeaveToday({ dash }: { dash: Dashboard }) {
         {rows.slice(0, 6).map(r => (
           <div key={r.id} className="flex items-start justify-between gap-2 border-t py-2 first:border-t-0 text-sm">
             <div><div>{r.name}</div><div className="text-xs text-muted-foreground">{r.note}</div></div>
-            <Badge variant="outline">{r.pill}</Badge>
+            <Badge variant={r.pill === "Away now" ? "warning" : "secondary"}>{r.pill}</Badge>
           </div>
         ))}
         {rows.length > 6 && <Link href="/attendance" className="text-xs text-primary hover:underline">and {rows.length - 6} more &rarr;</Link>}
+      </CardContent>
+    </Card>
+  )
+}
+
+export function ComingUpCard({ rows }: { rows: ComingRow[] }) {
+  return (
+    <Card className="h-full" data-testid="home-coming-up">
+      <CardHeader className="pb-2"><CardTitle className="text-base">Coming up</CardTitle><p className="text-xs text-muted-foreground">Next 14 days.</p></CardHeader>
+      <CardContent>
+        {rows.length === 0 && <p className="text-sm text-muted-foreground">Nothing coming up. No holidays, no new leave, and nothing to finish.</p>}
+        {rows.map(r => (
+          <Link key={r.key} href={r.href} className="flex items-start justify-between gap-2 border-t py-2 text-sm first:border-t-0 hover:bg-muted/40">
+            <div><div>{r.title}</div><div className="text-xs text-muted-foreground">{r.when}</div></div>
+            <Badge variant={r.tone === "warn" ? "warning" : "secondary"}>{r.pill}</Badge>
+          </Link>
+        ))}
       </CardContent>
     </Card>
   )
@@ -235,10 +253,20 @@ export default function DashboardPage() {
   const salary = useQuery({ queryKey: calcKeys.salary, enabled: hasCalc, retry: false, queryFn: async () => (await calcGet<{ rows: { monthlyGross: number | null }[] }>("/salary")).rows })
   const bank = useQuery({ queryKey: ["payroll-calc", "bank"], enabled: isDirector, retry: false, queryFn: async () => (await calcGet<{ rows: BankRow[] }>("/bank")).rows })
 
+  const upcoming = useQuery({ queryKey: ["leave", "calendar", "upcoming"], enabled: hasAttendance, retry: false, staleTime: 5 * 60_000, queryFn: () => adminGet<{ today: string; holidays: UpcomingHoliday[] }>("/leave/calendar/upcoming") })
+
+  const failuresSeenAt = useFailuresSeenAt()
   const d = dash.data
+  const showComing = Boolean((hasAttendance && d) || hasCalc)
+  const coming = comingUp({
+    today: d?.workDate ?? upcoming.data?.today ?? todayIst(),
+    holidays: upcoming.data?.holidays ?? [],
+    leaves: d?.leave.calendar.items.map(i => ({ employeeId: i.employeeId, startDate: i.startDate, endDate: i.endDate })) ?? [],
+    payroll: hasCalc && drafts.data ? { monthName: monthLabel(month, year).split(" ")[0] ?? "", finalised: Boolean(finalised) } : null,
+  })
   const items = attentionItems({
     pendingLeave: d?.leave.pendingLeave, pendingPermission: d?.leave.pendingPermission, pendingReview: d?.summary.pendingReview,
-    openExceptions: d?.summary.openExceptions, failedReplies: d?.alertProblems.filter(p => p.status === "FAILED").length,
+    openExceptions: d?.summary.openExceptions, failedReplies: unseenFailures(d?.alertProblems ?? [], failuresSeenAt, Date.now()),
     bankMissing: bank.data ? bank.data.filter(r => !r.accountLast4).length : null, draftOpen: hasCalc ? Boolean(open) : null,
   })
   const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: "Asia/Kolkata" }).format(new Date())) % 24
@@ -270,8 +298,9 @@ export default function DashboardPage() {
             ))}
           </div>
         )}
-        {hasAttendance && d && <div className="lg:col-span-6"><LeaveToday dash={d} /></div>}
-        <div className={cn(hasAttendance && d ? "lg:col-span-6" : "lg:col-span-12")}><QuickActions showPayroll={hasCalc} showAttendance={hasAttendance} /></div>
+        {hasAttendance && d && <div className="lg:col-span-4"><LeaveToday dash={d} /></div>}
+        {showComing && <div className="lg:col-span-4"><ComingUpCard rows={coming} /></div>}
+        <div className={cn(showComing ? "lg:col-span-4" : "lg:col-span-12")}><QuickActions showPayroll={hasCalc} showAttendance={hasAttendance} /></div>
       </div>
 
       <Card data-testid="recent-activity">

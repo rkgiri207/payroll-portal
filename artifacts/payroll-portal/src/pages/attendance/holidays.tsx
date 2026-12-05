@@ -112,7 +112,7 @@ export default function HolidayCalendarPage() {
         </Alert>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3">
             <span className="text-sm font-medium">Academic year</span>
             <Select value={yearId === null ? undefined : String(yearId)} onValueChange={v => setYearId(Number(v))}>
               <SelectTrigger className="w-48" aria-label="Academic year"><SelectValue placeholder="Choose a year" /></SelectTrigger>
@@ -148,6 +148,7 @@ export default function HolidayCalendarPage() {
                 </Alert>
               )}
 
+              <div className="grid items-start gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
               <Card>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-base">Working days per month</CardTitle>
@@ -174,7 +175,7 @@ export default function HolidayCalendarPage() {
                           {hasPrinted && <TableCell className="text-right tabular-nums">{m.printed ?? '-'}</TableCell>}
                           {hasPrinted && (
                             <TableCell>
-                              {m.matches === true && <Badge variant="secondary">Matches</Badge>}
+                              {m.matches === true && <Badge variant="success">Matches</Badge>}
                               {m.matches === false && <Badge variant="destructive">Differs</Badge>}
                             </TableCell>
                           )}
@@ -267,7 +268,7 @@ export default function HolidayCalendarPage() {
                           <TableCell>{KIND_LABELS[h.kind]}</TableCell>
                           <TableCell>{campusName(h.campusId)}</TableCell>
                           <TableCell>
-                            <Badge variant={h.status === 'CONFIRMED' ? 'secondary' : 'outline'}>{h.status === 'CONFIRMED' ? 'Confirmed' : 'Draft'}</Badge>
+                            <Badge variant={h.status === 'CONFIRMED' ? 'success' : 'warning'}>{h.status === 'CONFIRMED' ? 'Confirmed' : 'Draft'}</Badge>
                           </TableCell>
                           <TableCell className="text-right">
                             <Button size="icon" variant="ghost" aria-label={`Edit ${h.name}`} onClick={() => setHolidayDialog({ holiday: h })}><Pencil className="h-4 w-4" /></Button>
@@ -279,6 +280,7 @@ export default function HolidayCalendarPage() {
                   </Table>
                 </CardContent>
               </Card>
+              </div>
 
               {holidayDialog && (
                 <HolidayDialog key={holidayDialog.holiday?.id ?? 'new'} year={year} holiday={holidayDialog.holiday} open onClose={() => setHolidayDialog(null)} />

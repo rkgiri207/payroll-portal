@@ -215,3 +215,14 @@ export async function importTemplate(
     return friendly(error, 'holiday');
   }
 }
+
+/** Confirmed holidays and vacations that fall, even partly, between two days. For the "coming up" card on the home page. */
+export async function listUpcomingHolidays(q: Queryable, from: string, to: string): Promise<HolidayView[]> {
+  const { rows } = await q.query<HolidayDbRow>(
+    `select ${HOLIDAY_COLUMNS} from holidays h
+      where h.status = 'CONFIRMED' and h.kind in ('HOLIDAY', 'VACATION') and h.end_date >= $1::date and h.start_date <= $2::date
+      order by h.start_date, h.name`,
+    [from, to],
+  );
+  return rows.map(toHoliday);
+}

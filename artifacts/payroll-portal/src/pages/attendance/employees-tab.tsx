@@ -154,10 +154,10 @@ export function EmployeesTab({ standalone = false }: { standalone?: boolean } = 
                     <TableCell data-testid="shift-cell">
                       {e.shiftName ? <>{e.shiftName}{e.shiftTemporary && <Badge variant="outline" className="ml-2">Temporary</Badge>}</> : <span className="text-muted-foreground">-</span>}
                     </TableCell>
-                    <TableCell>{e.whatsapp ? <span className="tabular-nums">{formatWhatsapp(e.whatsapp)}</span> : <Badge variant="destructive">Not registered</Badge>}</TableCell>
-                    <TableCell>{e.attendanceApplicable ? <Badge>On</Badge> : <Badge variant="secondary">Off</Badge>}{!e.joiningDate && <Badge variant="destructive" className="ml-1" title="No joining date: no leave is credited">No joining date</Badge>}{e.reportsDuringVacations && <Badge variant="outline" className="ml-1" title="Works during school vacations">Vacations</Badge>}</TableCell>
-                    {payrollKnown && <TableCell>{e.lastWorkingDay ? <Badge variant="outline" title="Paid up to this day, then switched off">Leaves {e.lastWorkingDay}</Badge> : e.salarySet ? <Badge variant="secondary">Set</Badge> : <Badge variant="destructive">Missing</Badge>}</TableCell>}
-                    {payrollKnown && <TableCell>{e.bankSet ? <Badge variant="secondary">Added</Badge> : <Badge variant="destructive">Missing</Badge>}</TableCell>}
+                    <TableCell>{e.whatsapp ? <span className="tabular-nums">{formatWhatsapp(e.whatsapp)}</span> : <Badge variant="warning">Not registered</Badge>}</TableCell>
+                    <TableCell>{e.attendanceApplicable ? <Badge variant="success">On</Badge> : <Badge variant="secondary">Off</Badge>}{!e.joiningDate && <Badge variant="destructive" className="ml-1" title="No joining date: no leave is credited">No joining date</Badge>}{e.reportsDuringVacations && <Badge variant="outline" className="ml-1" title="Works during school vacations">Vacations</Badge>}</TableCell>
+                    {payrollKnown && <TableCell>{e.lastWorkingDay ? <Badge variant="warning" title="Paid up to this day, then switched off">Leaves {e.lastWorkingDay}</Badge> : e.salarySet ? <Badge variant="success">Set</Badge> : <Badge variant="destructive">Missing</Badge>}</TableCell>}
+                    {payrollKnown && <TableCell>{e.bankSet ? <Badge variant="success">Added</Badge> : <Badge variant="destructive">Missing</Badge>}</TableCell>}
                     <TableCell>
                       <Button variant="outline" size="sm" onClick={() => setEditing(e)}><Settings2 className="mr-2 h-4 w-4" />Set up</Button>
                     </TableCell>

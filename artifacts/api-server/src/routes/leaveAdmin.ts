@@ -4,9 +4,10 @@ import type { AttendanceRole } from '../lib/attendance/adminAccess';
 import { toId } from '../lib/attendance/adminValidation';
 import { writeAudit } from '../lib/attendance/auditStore';
 import { asPoolLike, withTransaction } from '../lib/attendance/db';
+import { addDays, istParts } from '../lib/attendance/time';
 import {
   confirmYear, createAcademicYear, createHoliday, deleteHoliday, getAcademicYear, importTemplate,
-  listAcademicYears, listHolidays, previewWorkingDays, updateAcademicYear, updateHoliday,
+  listAcademicYears, listHolidays, listUpcomingHolidays, previewWorkingDays, updateAcademicYear, updateHoliday,
 } from '../lib/leave/calendarStore';
 import { CALENDAR_TEMPLATES, findTemplate } from '../lib/leave/calendarTemplates';
 import leavePolicyRouter from './leavePolicyAdmin';
@@ -61,6 +62,12 @@ router.post('/calendar/import', handle(async (req, res) => {
     newValue: { template: template.key, ...result.value, skipped: result.value.skipped.length },
   });
   res.json({ ok: true, ...result.value });
+}));
+
+/** The holidays in the next 14 days, for the home page. */
+router.get('/calendar/upcoming', handle(async (_req, res) => {
+  const today = istParts(new Date()).workDate;
+  res.json({ today, to: addDays(today, 14), holidays: await listUpcomingHolidays(db, today, addDays(today, 14)) });
 }));
 
 // ── Academic years ────────────────────────────────────────────────────────────

@@ -189,7 +189,7 @@ function triggerDownload(blob: Blob, filename: string) {
 // ── Status badge ──────────────────────────────────────────────────────────────
 
 function StatusBadge({ status }: { status: GenerationStatus }) {
-  if (status === 'GENERATED')     return <Badge className="bg-green-600 text-white hover:bg-green-700 gap-1"><CheckCircle2 className="h-3 w-3" />Generated</Badge>;
+  if (status === 'GENERATED')     return <Badge variant="success" className="gap-1"><CheckCircle2 className="h-3 w-3" />Generated</Badge>;
   if (status === 'FAILED')        return <Badge variant="destructive" className="gap-1"><XCircle className="h-3 w-3" />Failed</Badge>;
   return <Badge variant="secondary" className="gap-1 text-muted-foreground">Not Generated</Badge>;
 }
@@ -225,6 +225,7 @@ export default function PayslipsPage() {
 
   const [selectedRunId, setSelectedRunId] = useState<number | undefined>(defaultRunId);
   const [search, setSearch] = useState('');
+  const [chip, setChip] = useState<'ALL' | 'GENERATED' | 'NOT_GENERATED' | 'SHARED'>('ALL');
   const [statuses, setStatuses] = useState<Map<number, StatusEntry>>(new Map());
   const [logoDataUrl, setLogoDataUrl] = useState<string | undefined>(undefined);
   const [logoFetched, setLogoFetched] = useState(false);
@@ -288,12 +289,21 @@ export default function PayslipsPage() {
 
   // ── Filter records ─────────────────────────────────────────────────────────
   const records: PayslipRecord[] = (runDetail?.records ?? []) as PayslipRecord[];
-  const filtered = search.trim()
-    ? records.filter(r =>
-        r.employeeCode.toLowerCase().includes(search.toLowerCase()) ||
-        r.employeeName.toLowerCase().includes(search.toLowerCase()),
-      )
-    : records;
+  const entryOf = (id: number): StatusEntry => statuses.get(id) ?? { status: 'NOT_GENERATED' };
+  const counts = {
+    generated: records.filter(r => entryOf(r.id).status === 'GENERATED').length,
+    notGenerated: records.filter(r => entryOf(r.id).status !== 'GENERATED').length,
+    shared: records.filter(r => entryOf(r.id).whatsappStatus === 'SENT').length,
+    whatsappFailed: records.filter(r => entryOf(r.id).whatsappStatus === 'FAILED').length,
+  };
+  const needle = search.trim().toLowerCase();
+  const filtered = records.filter(r => {
+    const e = entryOf(r.id);
+    if (chip === 'GENERATED' && e.status !== 'GENERATED') return false;
+    if (chip === 'NOT_GENERATED' && e.status === 'GENERATED') return false;
+    if (chip === 'SHARED' && e.whatsappStatus !== 'SENT') return false;
+    return !needle || r.employeeCode.toLowerCase().includes(needle) || r.employeeName.toLowerCase().includes(needle);
+  });
 
   // ── Generate single PDF ────────────────────────────────────────────────────
   const generatePdf = useCallback(async (record: PayslipRecord): Promise<Blob> => {
@@ -548,6 +558,23 @@ export default function PayslipsPage() {
             </div>
           ) : runDetail ? (
             <>
+              {/* Summary */}
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="payslip-stats">
+                {[
+                  { label: 'People in this run', value: records.length, tone: '' },
+                  { label: 'Generated', value: counts.generated, tone: 'text-success' },
+                  { label: 'Not generated', value: counts.notGenerated, tone: counts.notGenerated > 0 ? 'text-warning' : '' },
+                  { label: 'WhatsApp failed', value: counts.whatsappFailed, tone: counts.whatsappFailed > 0 ? 'text-destructive' : '' },
+                ].map(c => (
+                  <Card key={c.label}>
+                    <CardContent className="p-4">
+                      <p className="text-xs text-muted-foreground">{c.label}</p>
+                      <p className={`mt-1 text-2xl font-semibold tabular-nums ${c.tone}`}>{c.value}</p>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+
               {/* Bulk action bar */}
               <Card>
                 <CardContent className="pt-4">
@@ -620,14 +647,21 @@ export default function PayslipsPage() {
 
               {/* Search + table */}
               <div className="space-y-3">
-                <Input
-                  placeholder="Search by Employee ID or Name…"
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  className="max-w-sm"
-                />
+                <div className="flex flex-wrap items-center gap-2">
+                  {([['ALL', 'All', records.length], ['GENERATED', 'Generated', counts.generated], ['NOT_GENERATED', 'Not generated', counts.notGenerated], ['SHARED', 'Shared', counts.shared]] as const).map(([key, label, n]) => (
+                    <Button key={key} size="sm" variant={chip === key ? 'default' : 'outline'} className="h-8 rounded-full" onClick={() => setChip(key)} aria-pressed={chip === key}>
+                      {label} <span className="ml-1.5 tabular-nums opacity-80">{n}</span>
+                    </Button>
+                  ))}
+                  <Input
+                    placeholder="Search by Employee ID or Name…"
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                    className="ml-auto max-w-xs"
+                  />
+                </div>
 
-                <div className="border rounded-md overflow-x-auto">
+                <div className="border rounded-xl overflow-x-auto bg-card">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -654,7 +688,7 @@ export default function PayslipsPage() {
                       {filtered.length === 0 ? (
                         <TableRow>
                           <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
-                            {search ? 'No employees match your search.' : 'No employees in this run.'}
+                            {search || chip !== 'ALL' ? 'No employees match your choices.' : 'No employees in this run.'}
                           </TableCell>
                         </TableRow>
                       ) : filtered.map(record => {

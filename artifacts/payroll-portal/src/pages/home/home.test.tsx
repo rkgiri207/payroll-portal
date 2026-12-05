@@ -102,3 +102,55 @@ test('the shared page header shows the trail, title, help and actions', () => {
   const html = renderToStaticMarkup(<PageHeader title="Employees" subtitle="Everyone in one list" trail={[{ label: 'Payroll' }, { label: 'Employees' }]} actions={<button>Add</button>} />);
   assert.match(html, /Employees/); assert.match(html, /Everyone in one list/); assert.match(html, /Payroll/); assert.match(html, /Add/);
 });
+
+import { ComingUpCard } from '../dashboard';
+import { comingUp, shortDay } from './home-helpers';
+
+test('coming up lists holidays, new leave and an unfinished payroll, soonest first', () => {
+  const rows = comingUp({
+    today: '2026-12-05',
+    holidays: [{ name: 'Test Holiday', kind: 'HOLIDAY', startDate: '2026-12-09', endDate: '2026-12-09' }, { name: 'Test Break', kind: 'VACATION', startDate: '2026-12-03', endDate: '2026-12-08' }],
+    leaves: [
+      { employeeId: 1, startDate: '2026-12-07', endDate: '2026-12-08' }, { employeeId: 2, startDate: '2026-12-07', endDate: '2026-12-07' },
+      { employeeId: 3, startDate: '2026-12-04', endDate: '2026-12-06' }, // already started: not "coming"
+      { employeeId: 4, startDate: '2027-01-10', endDate: '2027-01-11' }, // too far
+    ],
+    payroll: { monthName: 'November', finalised: false },
+  });
+  assert.deepEqual(rows.map(r => r.pill), ['Reminder', 'Vacation', 'Leave', 'Holiday']);
+  assert.equal(rows[0]!.title, 'November payroll is not finalised yet');
+  assert.match(rows[1]!.when, /^On now, until Tue 8 Dec$/);
+  assert.equal(rows.find(r => r.pill === 'Leave')!.title, '2 people on approved leave');
+  assert.equal(rows.find(r => r.pill === 'Holiday')!.when, 'Wed 9 Dec');
+  assert.equal(shortDay('2026-12-09'), 'Wed 9 Dec');
+});
+
+test('a finalised payroll gives no reminder, and an empty card says so', () => {
+  assert.deepEqual(comingUp({ today: '2026-12-05', holidays: [], leaves: [], payroll: { monthName: 'November', finalised: true } }), []);
+  assert.deepEqual(comingUp({ today: '2026-12-05', holidays: [], leaves: [], payroll: null }), []);
+  assert.match(renderToStaticMarkup(<ComingUpCard rows={[]} />), /Nothing coming up/);
+  const html = renderToStaticMarkup(<ComingUpCard rows={comingUp({ today: '2026-12-05', holidays: [], leaves: [], payroll: { monthName: 'November', finalised: false } })} />);
+  assert.match(html, /November payroll is not finalised yet/);
+});
+
+import { FAILURE_WINDOW_MS, unseenFailures } from '../../lib/seen';
+import { Badge } from '../../components/ui/badge';
+
+test('only recent failures that have not been seen are counted', () => {
+  const now = Date.parse('2026-12-10T10:00:00Z');
+  const at = (hoursAgo: number) => new Date(now - hoursAgo * 3_600_000).toISOString();
+  const problems = [
+    { status: 'FAILED', createdAt: at(1) }, { status: 'FAILED', createdAt: at(30) }, { status: 'FAILED', createdAt: at(24 * 8) },
+    { status: 'QUEUED', createdAt: at(1) }, { status: 'FAILED', createdAt: 'not a date' },
+  ];
+  assert.equal(unseenFailures(problems, 0, now), 2); // the 8-day-old one and the queued one do not count
+  assert.equal(unseenFailures(problems, now - 2 * 3_600_000, now), 1); // seen two hours ago: only the newest is new
+  assert.equal(unseenFailures(problems, now, now), 0); // everything seen
+  assert.equal(FAILURE_WINDOW_MS, 7 * 24 * 3_600_000);
+});
+
+test('status labels use one green, yellow and red everywhere', () => {
+  assert.match(renderToStaticMarkup(<Badge variant="success">Set</Badge>), /text-success/);
+  assert.match(renderToStaticMarkup(<Badge variant="warning">Late</Badge>), /text-warning/);
+  assert.match(renderToStaticMarkup(<Badge variant="destructive">Missing</Badge>), /text-destructive/);
+});

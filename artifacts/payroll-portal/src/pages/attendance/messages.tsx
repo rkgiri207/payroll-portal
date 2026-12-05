@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download, MessageSquare, RefreshCw } from 'lucide-react';
 import { downloadCsv, toCsv } from '@/lib/csv';
+import { markFailuresSeen } from '@/lib/seen';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -99,6 +100,8 @@ export default function MessagesPage() {
   const [command, setCommand] = useState('ALL');
   const [problemsOnly, setProblemsOnly] = useState(false);
   const [name, setName] = useState('');
+  // Opening this page counts every failure so far as seen, so the number on the menu clears.
+  useEffect(() => { markFailuresSeen(); }, []);
 
   const qs = new URLSearchParams({ from, to, ...(command !== 'ALL' ? { command } : {}), ...(problemsOnly ? { problemsOnly: 'true' } : {}) }).toString();
   const list = useQuery({ queryKey: ['attendance', 'messages', qs], enabled: me.isSuccess && from <= to, retry: false, refetchInterval: 30_000, queryFn: () => adminGet<MessageList>(`/messages?${qs}`) });

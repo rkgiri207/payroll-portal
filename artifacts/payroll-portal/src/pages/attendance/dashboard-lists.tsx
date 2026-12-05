@@ -24,8 +24,8 @@ import { errorText, keys, useRefresh } from './use-attendance';
 
 export function ToneBadge({ label }: { label: ToneLabel }) {
   if (label.tone === 'bad') return <Badge variant="destructive">{label.text}</Badge>;
-  if (label.tone === 'good') return <Badge>{label.text}</Badge>;
-  if (label.tone === 'warn') return <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">{label.text}</Badge>;
+  if (label.tone === 'good') return <Badge variant="success">{label.text}</Badge>;
+  if (label.tone === 'warn') return <Badge variant="warning">{label.text}</Badge>;
   return <Badge variant="secondary">{label.text}</Badge>;
 }
 
@@ -308,7 +308,7 @@ export function AlertProblems({ items }: { items: AlertProblem[] }) {
               <TableCell className="whitespace-nowrap">{formatTime(p.createdAt)}<div className="text-xs text-muted-foreground">{timeAgo(p.createdAt)}</div></TableCell>
               <TableCell>{alertKindLabel(p.kind)}{p.employeeName ? <div className="text-xs text-muted-foreground">{p.employeeName}</div> : null}</TableCell>
               <TableCell>{p.recipientType === 'DIRECTOR' ? 'Director' : 'Employee'}</TableCell>
-              <TableCell>{p.status === 'FAILED' ? <Badge variant="destructive">Failed</Badge> : <Badge variant="outline">Retrying ({p.attempts})</Badge>}</TableCell>
+              <TableCell>{p.status === 'FAILED' ? <Badge variant="destructive">Failed</Badge> : <Badge variant="warning">Retrying ({p.attempts})</Badge>}</TableCell>
               <TableCell className="max-w-xs text-xs text-muted-foreground">{p.lastError ?? '—'}</TableCell>
             </TableRow>
           ))}
@@ -372,7 +372,7 @@ export function PermissionsList({ items, nowMinutes }: { items: PermissionToday[
               <TableCell>{p.campusName}</TableCell>
               <TableCell className="whitespace-nowrap">
                 {permissionRange(p)}
-                {permissionActive(p, nowMinutes) && <Badge className="ml-2">Away now</Badge>}
+                {permissionActive(p, nowMinutes) && <Badge variant="warning" className="ml-2">Away now</Badge>}
               </TableCell>
               <TableCell className="text-sm text-muted-foreground">{p.reason}</TableCell>
             </TableRow>

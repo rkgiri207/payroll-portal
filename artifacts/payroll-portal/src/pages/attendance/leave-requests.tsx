@@ -30,7 +30,8 @@ function RequestCard({ r, isDirector, onAct }: { r: LeaveRequest; isDirector: bo
   const line = decisionLine(r);
   return (
     <Card>
-      <CardContent className="space-y-3 p-4">
+      <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between">
+       <div className="min-w-0 flex-1 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <p className="font-medium">{r.employeeName} <span className="text-sm font-normal text-muted-foreground">({r.employeeCode}) · {r.campusName}</span></p>
@@ -39,7 +40,7 @@ function RequestCard({ r, isDirector, onAct }: { r: LeaveRequest; isDirector: bo
           <div className="flex items-center gap-2">
             {isAutoRejected(r) && <Badge variant="outline">Declined automatically</Badge>}
             {r.submittedVia === 'MANUAL' && <Badge variant="outline">Entered by an administrator</Badge>}
-            <Badge variant={r.status === 'APPROVED' ? 'secondary' : r.status === 'PENDING' ? 'default' : 'outline'}>{STATUS_SHORT[r.status]}</Badge>
+            <Badge variant={r.status === 'APPROVED' ? 'success' : r.status === 'PENDING' ? 'warning' : r.status === 'REJECTED' ? 'destructive' : 'outline'}>{STATUS_SHORT[r.status]}</Badge>
           </div>
         </div>
         <p className="text-sm"><span className="text-muted-foreground">Cost:</span> {requestCost(r)} <span className="text-muted-foreground">· {r.academicYearLabel}</span></p>
@@ -48,8 +49,9 @@ function RequestCard({ r, isDirector, onAct }: { r: LeaveRequest; isDirector: bo
         {r.status === 'PENDING' && wait > 0 && (
           <p className="flex items-center gap-1 text-xs text-muted-foreground"><Clock className="h-3 w-3" />Waiting {wait} day{wait === 1 ? '' : 's'}</p>
         )}
+       </div>
         {(r.status === 'PENDING' || canCancel(r)) && (
-          <div className="flex flex-wrap items-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2 sm:max-w-[260px] sm:shrink-0 sm:justify-end">
             {r.status === 'PENDING' && (
               <>
                 <Button size="sm" disabled={!isDirector} onClick={() => onAct('approve')}><Check className="mr-1.5 h-4 w-4" />Approve</Button>
@@ -102,19 +104,20 @@ export default function LeaveRequestsPage() {
       {kind === 'PERMISSION' ? <PermissionRequestsPanel isDirector={isDirector} /> : (<>
 
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-sm font-medium">Academic year</span>
-        <Select value={yearId === 'init' || yearId === null ? ALL_YEARS : String(yearId)} onValueChange={v => setYearId(v === ALL_YEARS ? null : Number(v))}>
-          <SelectTrigger className="w-48" aria-label="Academic year"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL_YEARS}>All years</SelectItem>
-            {(years.data ?? []).map(y => <SelectItem key={y.id} value={String(y.id)}>{y.label}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
-
       <Tabs value={tab} onValueChange={v => setTab(v as Tab)}>
         <TabsList className="flex-wrap h-auto">{TABS.map(t => <TabsTrigger key={t} value={t}>{label(t)}</TabsTrigger>)}</TabsList>
       </Tabs>
+  <div className="ml-auto flex items-center gap-2">
+          <span className="text-sm font-medium">Academic year</span>
+          <Select value={yearId === 'init' || yearId === null ? ALL_YEARS : String(yearId)} onValueChange={v => setYearId(v === ALL_YEARS ? null : Number(v))}>
+            <SelectTrigger className="w-48" aria-label="Academic year"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_YEARS}>All years</SelectItem>
+              {(years.data ?? []).map(y => <SelectItem key={y.id} value={String(y.id)}>{y.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
 
       {list.isLoading && <Skeleton className="h-40 w-full" />}
       {list.isError && <Alert variant="destructive"><AlertDescription>{errorText(list.error)}</AlertDescription></Alert>}

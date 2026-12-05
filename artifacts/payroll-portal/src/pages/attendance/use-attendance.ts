@@ -51,6 +51,8 @@ export function useRefresh() {
   const client = useQueryClient();
   return (...queryKeys: (readonly unknown[])[]) => {
     void client.invalidateQueries({ queryKey: keys.status });
+    // Counts on the menu and home page (waiting requests and so on) update the moment something is done.
+    void client.invalidateQueries({ queryKey: ['attendance', 'dashboard'] });
     for (const key of queryKeys) void client.invalidateQueries({ queryKey: key });
   };
 }

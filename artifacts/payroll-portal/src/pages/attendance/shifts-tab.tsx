@@ -205,7 +205,7 @@ export function ShiftsTab() {
                         <TableCell>{s.graceMinutes} min</TableCell>
                         <TableCell>{describeWeekdays(s.weekdays)}</TableCell>
                         <TableCell>
-                          {statuses[s.id] === 'CURRENT' ? <Badge>In use</Badge>
+                          {statuses[s.id] === 'CURRENT' ? <Badge variant="success">In use</Badge>
                             : statuses[s.id] === 'UPCOMING' ? <Badge variant="outline">Upcoming</Badge>
                               : <Badge variant="secondary">Replaced</Badge>}
                         </TableCell>

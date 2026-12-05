@@ -66,6 +66,7 @@ export default function PayrollWizardPage() {
   const queryClient = useQueryClient();
 
   const [step, setStep] = useState<Step>(1);
+  const [previewChip, setPreviewChip] = useState<'ALL' | 'VALID' | 'WARN' | 'ERR'>('ALL');
   const [payrollMonth, setPayrollMonth] = useState<number>(new Date().getMonth() + 1);
   const [payrollYear, setPayrollYear] = useState<number>(new Date().getFullYear());
   const [file, setFile] = useState<File | null>(null);
@@ -99,6 +100,7 @@ export default function PayrollWizardPage() {
   // Reset wizard
   const resetWizard = () => {
     setStep(1);
+    setPreviewChip("ALL");
     setFile(null);
     setObjectPath('');
     setFileName('');
@@ -253,32 +255,34 @@ export default function PayrollWizardPage() {
   // Render Helpers
   const isWorking = reqUrlMut.isPending || parseMut.isPending || validateMut.isPending || importMut.isPending;
   const allFields = [...REQUIRED_FIELDS, ...RECOMMENDED_FIELDS, ...OPTIONAL_FIELDS];
+  const previewRows: any[] = (validationResult?.rows ?? []).filter((r: any) =>
+    previewChip === 'ALL' ? true
+    : previewChip === 'ERR' ? r.errors.length > 0
+    : previewChip === 'WARN' ? r.errors.length === 0 && r.warnings.length > 0
+    : r.errors.length === 0 && r.warnings.length === 0);
   const unmappedExcelHeaders = excelHeaders.filter(h => !Object.values(columnMapping).includes(h));
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto" data-testid="page-payroll-wizard">
-      <PageHeader title="Upload Payroll" subtitle="Import payroll data from Excel in 5 easy steps." trail={[{ label: 'Payroll' }, { label: 'Upload Payroll' }]} />
+      <PageHeader title="Upload Payroll" subtitle="Import payroll data from an Excel sheet, check it, then confirm." trail={[{ label: 'Payroll' }, { label: 'Upload Payroll' }]} />
 
-      <div className="flex items-center justify-between mb-8">
-        {[1, 2, 3, 4, 5].map((s) => (
-          <div key={s} className="flex items-center flex-1 last:flex-none">
-            <div className={cn(
-              "flex items-center justify-center w-8 h-8 rounded-full border-2 text-sm font-semibold transition-colors",
-              step === s ? "border-primary bg-primary text-primary-foreground" :
-              step > s ? "border-primary bg-primary text-primary-foreground" :
-              "border-muted bg-background text-muted-foreground"
-            )}>
-              {step > s ? <CheckCircle2 className="w-5 h-5" /> : s}
-            </div>
-            {s < 5 && (
-              <div className={cn(
-                "flex-1 h-1 mx-2 transition-colors",
-                step > s ? "bg-primary" : "bg-muted"
-              )} />
-            )}
-          </div>
-        ))}
-      </div>
+      <ol className="mb-2 flex items-center rounded-xl border bg-card px-4 py-3" aria-label="Upload steps" data-testid="upload-steps">
+        {['Upload', 'Map columns', 'Preview and check', 'Confirm', 'Done'].map((label, i) => {
+          const s = i + 1;
+          return (
+            <li key={label} className={cn('flex items-center', s < 5 && 'flex-1')} aria-current={step === s ? 'step' : undefined}>
+              <span className={cn(
+                'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold',
+                step >= s ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+              )}>
+                {step > s ? <CheckCircle2 className="h-4 w-4" /> : s}
+              </span>
+              <span className={cn('ml-2 hidden whitespace-nowrap text-sm sm:inline', step === s ? 'font-semibold text-foreground' : 'text-muted-foreground')}>{label}</span>
+              {s < 5 && <span className={cn('mx-3 h-px flex-1', step > s ? 'bg-primary' : 'bg-border')} />}
+            </li>
+          );
+        })}
+      </ol>
 
       {step === 1 && (
         <Card>
@@ -533,7 +537,15 @@ export default function PayrollWizardPage() {
               </div>
             </div>
 
-            <div className="border rounded-md overflow-x-auto">
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter rows">
+              {([['ALL', 'All', validationResult.summary.total], ['VALID', 'Valid', validationResult.summary.valid], ['WARN', 'Warnings', validationResult.summary.withWarnings], ['ERR', 'Errors', validationResult.summary.withErrors]] as const).map(([key, label, n]) => (
+                <Button key={key} type="button" size="sm" variant={previewChip === key ? 'default' : 'outline'} className="h-8 rounded-full" aria-pressed={previewChip === key} onClick={() => setPreviewChip(key)}>
+                  {label} <span className="ml-1.5 tabular-nums opacity-80">{n}</span>
+                </Button>
+              ))}
+            </div>
+
+            <div className="border rounded-xl overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -548,7 +560,7 @@ export default function PayrollWizardPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {validationResult.rows.slice(0, 100).map((row: any, i: number) => (
+                  {previewRows.slice(0, 100).map((row: any, i: number) => (
                     <TableRow key={i} className={row.errors.length > 0 ? "bg-red-50/50 dark:bg-red-950/20" : row.warnings.length > 0 ? "bg-yellow-50/50 dark:bg-yellow-950/20" : ""}>
                       <TableCell>{row.rowIndex}</TableCell>
                       <TableCell className="font-medium">{row.employeeCode || '—'}</TableCell>
@@ -575,7 +587,7 @@ export default function PayrollWizardPage() {
                           </div>
                         ) : row.warnings.length > 0 ? (
                           <div className="flex min-w-[220px] max-w-[280px] flex-col gap-1.5">
-                            <Badge className="bg-yellow-500 hover:bg-yellow-600 text-white w-fit">Warning</Badge>
+                            <Badge variant="warning" className="w-fit">Warning</Badge>
                             {row.warnings
                               .filter((message: string) => !(row.calculationWarnings ?? []).some(
                                 (warning: any) => message === `Cell ${warning.cell}: calculated value does not match the formula result.`,
@@ -598,15 +610,15 @@ export default function PayrollWizardPage() {
                             ))}
                           </div>
                         ) : (
-                          <Badge className="bg-green-600 text-white hover:bg-green-700">Valid</Badge>
+                          <Badge variant="success">Valid</Badge>
                         )}
                       </TableCell>
                     </TableRow>
                   ))}
-                  {validationResult.rows.length > 100 && (
+                  {previewRows.length > 100 && (
                     <TableRow>
                       <TableCell colSpan={8} className="text-center text-muted-foreground py-4">
-                        ...and {validationResult.rows.length - 100} more rows
+                        ...and {previewRows.length - 100} more rows
                       </TableCell>
                     </TableRow>
                   )}

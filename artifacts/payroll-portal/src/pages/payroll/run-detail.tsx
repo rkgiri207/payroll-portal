@@ -100,9 +100,9 @@ export default function PayrollRunDetailPage() {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'IMPORTED':
-        return <Badge className="bg-green-600 hover:bg-green-600/80 text-white border-transparent">Imported</Badge>;
+        return <Badge variant="success">Imported</Badge>;
       case 'VALIDATED':
-        return <Badge className="bg-yellow-500 hover:bg-yellow-500/80 text-white border-transparent">Validated</Badge>;
+        return <Badge variant="warning">Validated</Badge>;
       case 'CANCELLED':
         return <Badge variant="destructive">Cancelled</Badge>;
       case 'DRAFT':
@@ -113,14 +113,19 @@ export default function PayrollRunDetailPage() {
 
   return (
     <div className="space-y-6" data-testid={`page-run-detail-${id}`}>
-      <div className="flex items-center gap-4">
+      <nav className="-mb-3 flex items-center gap-1.5 text-xs text-muted-foreground" aria-label="Breadcrumb">
+        <Link href="/payroll/history" className="hover:text-foreground">Payroll History</Link>
+        <span>/</span>
+        <span className="text-foreground">{monthName(run.payrollMonth)} {run.payrollYear}</span>
+      </nav>
+      <div className="flex flex-wrap items-center gap-4">
         <Button variant="outline" size="icon" asChild>
           <Link href="/payroll/history" data-testid="btn-back">
             <ArrowLeft className="h-4 w-4" />
           </Link>
         </Button>
         <div className="flex-1">
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-3">
             Payroll: {monthName(run.payrollMonth)} {run.payrollYear}
             {getStatusBadge(run.status)}
           </h1>
@@ -166,44 +171,44 @@ export default function PayrollRunDetailPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card>
-          <CardHeader className="pb-2">
+          <CardHeader className="pb-1 pt-4">
             <CardTitle className="text-sm font-medium text-muted-foreground">Total Employees</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-3xl font-bold font-mono">{run.employeeCount || 0}</div>
+            <div className="text-2xl font-semibold tabular-nums">{run.employeeCount || 0}</div>
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
+          <CardHeader className="pb-1 pt-4">
             <CardTitle className="text-sm font-medium text-muted-foreground">Total Gross</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-3xl font-bold font-mono text-muted-foreground">{formatINR(run.totalGross)}</div>
+            <div className="text-2xl font-semibold tabular-nums text-muted-foreground">{formatINR(run.totalGross)}</div>
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
+          <CardHeader className="pb-1 pt-4">
             <CardTitle className="text-sm font-medium text-muted-foreground">Total Deductions</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-3xl font-bold font-mono text-muted-foreground">{formatINR(run.totalDeductions)}</div>
+            <div className="text-2xl font-semibold tabular-nums text-muted-foreground">{formatINR(run.totalDeductions)}</div>
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
+          <CardHeader className="pb-1 pt-4">
             <CardTitle className="text-sm font-medium text-muted-foreground">Total Net Salary</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-3xl font-bold font-mono">{formatINR(run.totalNet)}</div>
+            <div className="text-2xl font-semibold tabular-nums">{formatINR(run.totalNet)}</div>
           </CardContent>
         </Card>
       </div>
 
-      <div className="bg-card rounded-md border overflow-x-auto">
+      <div className="bg-card rounded-xl border overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="whitespace-nowrap">Employee Code</TableHead>
+              <TableHead className="sticky left-0 z-20 bg-card whitespace-nowrap">Employee Code</TableHead>
               <TableHead className="whitespace-nowrap">Name</TableHead>
               <TableHead className="whitespace-nowrap">Mobile</TableHead>
               <TableHead className="whitespace-nowrap">Designation</TableHead>
@@ -237,7 +242,7 @@ export default function PayrollRunDetailPage() {
                 const addKeys = record.additionalComponents ? Object.keys(record.additionalComponents) : [];
                 return (
                   <TableRow key={record.id} className={run.status === 'CANCELLED' ? 'opacity-50' : ''}>
-                    <TableCell className="font-medium">{record.employeeCode}</TableCell>
+                    <TableCell className="sticky left-0 z-10 bg-card font-medium">{record.employeeCode}</TableCell>
                     <TableCell>{record.employeeName}</TableCell>
                     <TableCell className="text-sm text-muted-foreground">{(record as any).mobileNumber || '—'}</TableCell>
                     <TableCell className="text-sm text-muted-foreground">{(record as any).designation || '—'}</TableCell>

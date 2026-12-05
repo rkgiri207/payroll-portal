@@ -260,6 +260,11 @@ test('the employee profile shows registration, campuses and the attendance histo
   assert.ok(!/later phase/.test(html), 'the history is no longer promised for later');
   assert.ok(!/View selfie/.test(html));                // selfies are never on the ordinary profile
   assert.match(render(<ProfileView profile={{ ...profile, assignments: [], registration: null, recentEvents: [] }} />), /Not registered[\s\S]*No campus assigned[\s\S]*Attendance history/);
+  // Salary and Bank tabs: only for the right roles.
+  assert.ok(!/>Salary</.test(html) && !/>Bank</.test(html), 'no pay tabs for an ordinary viewer');
+  const admin = render(<ProfileView profile={profile} canSeePay />);
+  assert.match(admin, />Salary</); assert.ok(!/>Bank</.test(admin), 'Bank is for the Director only');
+  assert.match(render(<ProfileView profile={profile} isDirector canSeePay />), />Bank</);
 });
 
 // ── The glanceable layout ─────────────────────────────────────────────────────

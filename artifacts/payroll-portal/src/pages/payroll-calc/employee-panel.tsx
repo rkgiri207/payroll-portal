@@ -21,7 +21,7 @@ function Field({ label, children, hint }: { label: string; children: React.React
 }
 
 // ── This month's inputs, and taking the person off the sheet ──────────────────
-export function MonthTab({ line, canEdit, isDirector, onChanged, onClose }: { line: DraftLine; canEdit: boolean; isDirector: boolean; onChanged(): void; onClose(): void }) {
+export function MonthTab({ line, monthText, canEdit, isDirector, onChanged, onClose }: { line: DraftLine; monthText: string; canEdit: boolean; isDirector: boolean; onChanged(): void; onClose(): void }) {
   const { toast } = useToast();
   const [form, setForm] = useState<EditForm>(editFormOf(line));
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +46,7 @@ export function MonthTab({ line, canEdit, isDirector, onChanged, onClose }: { li
     onError: e => setError(errorText(e)),
   });
   const field = (id: string, label: string, key: 'monthlyGross' | 'daysPayable' | 'workingDays' | 'lopDays' | 'otherDeductions', hint?: string) => (
-    <Field label={label} hint={hint}><Input id={id} inputMode="decimal" value={form[key]} disabled={!canEdit} onChange={e => set(key, e.target.value)} /></Field>
+    <Field label={label} hint={hint}><Input id={id} inputMode="decimal" value={form[key]} disabled={!canEdit || key === 'workingDays'} onChange={e => set(key, e.target.value)} /></Field>
   );
 
   return (
@@ -54,7 +54,7 @@ export function MonthTab({ line, canEdit, isDirector, onChanged, onClose }: { li
       <div className="grid gap-4 sm:grid-cols-2">
         {field('m-gross', 'Monthly CTC (₹)', 'monthlyGross', 'Changing it here changes this month only, unless you choose otherwise below')}
         {field('m-days', 'Days payable', 'daysPayable', 'Out of the standard days')}
-        {field('m-working', 'Working days this month', 'workingDays', 'LOP per day = gross ÷ this')}
+        {field('m-working', `Working days in ${monthText}`, 'workingDays', 'Confirmed for everyone when this payroll was generated. To change it, generate the month again. LOP per day = gross ÷ this')}
         {field('m-lop', 'LOP days', 'lopDays', `Absent ${daysText(line.absentDays)} + unpaid leave ${daysText(line.leaveLopDays)} + lates ${daysText(line.lateLopDays)} (${line.lateCount} lates)`)}
         {field('m-other', 'Other deductions (₹)', 'otherDeductions', 'Advance, recovery and so on')}
       </div>
@@ -289,7 +289,7 @@ export function EmployeePanelDialog({ line, role, onClose, onChanged }: { line: 
               <TabsTrigger value="salary">Salary</TabsTrigger>
               <TabsTrigger value="earnings">Extra earnings{panel.data.extras.length > 0 ? ` (${panel.data.extras.length})` : ''}</TabsTrigger>
             </TabsList>
-            <TabsContent value="month" className="pt-4"><MonthTab line={line} canEdit={open} isDirector={isDirector} onChanged={changed} onClose={onClose} /></TabsContent>
+            <TabsContent value="month" className="pt-4"><MonthTab line={line} monthText={monthLabel(panel.data.month, panel.data.year)} canEdit={open} isDirector={isDirector} onChanged={changed} onClose={onClose} /></TabsContent>
             <TabsContent value="details" className="pt-4"><DetailsTab panel={panel.data} canEdit={open && isDirector} onChanged={changed} /></TabsContent>
             <TabsContent value="salary" className="pt-4"><SalaryTab panel={panel.data} isDirector={isDirector} onChanged={changed} /></TabsContent>
             <TabsContent value="earnings" className="pt-4"><EarningsTab panel={panel.data} line={line} isDirector={isDirector} canEdit={open} onChanged={changed} /></TabsContent>

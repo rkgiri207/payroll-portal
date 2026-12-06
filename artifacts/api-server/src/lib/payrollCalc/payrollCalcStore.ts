@@ -16,6 +16,7 @@ const SETTINGS_COLUMNS: Record<keyof CalcSettings, string> = {
   basicPct: 'basic_pct', daPct: 'da_pct', hraPct: 'hra_pct', otherPct: 'other_pct', standardDays: 'standard_days',
   pfEmployeeRate: 'pf_employee_rate', pfEmployerRate: 'pf_employer_rate', pfCap: 'pf_cap',
   esiEmployeeRate: 'esi_employee_rate', esiEmployerRate: 'esi_employer_rate',
+  esiCeiling: 'esi_ceiling', esiCeilingPwd: 'esi_ceiling_pwd', esiExemptDailyWage: 'esi_exempt_daily_wage',
   ptSlab1Upper: 'pt_slab1_upper', ptSlab2Upper: 'pt_slab2_upper', ptSlab2Amount: 'pt_slab2_amount', ptAboveAmount: 'pt_above_amount',
   latesPerDeduction: 'lates_per_deduction', lateDeductionDays: 'late_deduction_days',
 };
@@ -29,7 +30,7 @@ export async function loadSettings(q: Queryable): Promise<CalcSettings> {
 }
 
 const PCT_KEYS: (keyof CalcSettings)[] = ['basicPct', 'daPct', 'hraPct', 'otherPct', 'pfEmployeeRate', 'pfEmployerRate', 'esiEmployeeRate', 'esiEmployerRate'];
-const MONEY_KEYS: (keyof CalcSettings)[] = ['pfCap', 'ptSlab1Upper', 'ptSlab2Upper', 'ptSlab2Amount', 'ptAboveAmount'];
+const MONEY_KEYS: (keyof CalcSettings)[] = ['pfCap', 'esiCeiling', 'esiCeilingPwd', 'esiExemptDailyWage', 'ptSlab1Upper', 'ptSlab2Upper', 'ptSlab2Amount', 'ptAboveAmount'];
 
 /** Check a rules update. Anything not sent keeps its current value. */
 export function validateSettings(body: unknown, current: CalcSettings): { ok: true; value: CalcSettings } | { ok: false; error: string } {
@@ -64,6 +65,8 @@ export async function saveSettings(q: Queryable, value: CalcSettings, userId: nu
 export interface SalaryRow {
   employeeId: number; employeeCode: string; employeeName: string; branch: string | null; status: string;
   monthlyGross: number | null; pfApplicable: boolean | null; esiApplicable: boolean | null;
+  /** A person with a disability (higher ESI ceiling), and already covered by ESI from before. */
+  pwd?: boolean | null; esiContinue?: boolean | null;
   /** The last day they are paid for. After it, they are left off the payroll. */
   lastWorkingDay?: string | null;
 }
@@ -72,12 +75,13 @@ export async function listSalary(q: Queryable): Promise<SalaryRow[]> {
   const { rows } = await q.query<{
     id: number; employee_code: string; employee_name: string; branch: string | null; status: string;
     monthly_gross: number | null; pf_applicable: boolean | null; esi_applicable: boolean | null; last_working_day: string | null;
+    pwd: boolean | null; esi_continue: boolean | null;
   }>(
     // The salary in force this month (salary history), not just the last one typed in.
     `select e.id, e.employee_code, e.employee_name, e.branch, e.status::text as status,
             coalesce((select h.monthly_gross from employee_salary_history h where h.employee_id = e.id and h.effective_month <= $1::date
                        order by h.effective_month desc limit 1), s.monthly_gross)::float8 as monthly_gross,
-            s.pf_applicable, s.esi_applicable, s.last_working_day::text as last_working_day
+            s.pf_applicable, s.esi_applicable, s.last_working_day::text as last_working_day, s.pwd, s.esi_continue
        from employees e left join employee_salary_setup s on s.employee_id = e.id
       where e.status = 'ACTIVE' or s.employee_id is not null
       order by e.employee_name, e.id`,
@@ -86,10 +90,11 @@ export async function listSalary(q: Queryable): Promise<SalaryRow[]> {
   return rows.map(r => ({
     employeeId: r.id, employeeCode: r.employee_code, employeeName: r.employee_name, branch: r.branch, status: r.status,
     monthlyGross: r.monthly_gross, pfApplicable: r.pf_applicable, esiApplicable: r.esi_applicable, lastWorkingDay: r.last_working_day,
+    pwd: r.pwd, esiContinue: r.esi_continue,
   }));
 }
 
-export interface SalaryInput { monthlyGross: number; pfApplicable: boolean; esiApplicable: boolean }
+export interface SalaryInput { monthlyGross: number; pfApplicable: boolean; esiApplicable: boolean; pwd?: boolean; esiContinue?: boolean }
 
 export function validateSalary(body: unknown): { ok: true; value: SalaryInput } | { ok: false; error: string } {
   if (typeof body !== 'object' || body === null) return { ok: false, error: 'Send the salary details' };
@@ -98,25 +103,30 @@ export function validateSalary(body: unknown): { ok: true; value: SalaryInput } 
     return { ok: false, error: 'Monthly gross must be an amount of 0 or more' };
   }
   if (typeof b.pfApplicable !== 'boolean' || typeof b.esiApplicable !== 'boolean') return { ok: false, error: 'Say whether PF and ESI apply (yes or no)' };
-  return { ok: true, value: { monthlyGross: round2(b.monthlyGross), pfApplicable: b.pfApplicable, esiApplicable: b.esiApplicable } };
+  for (const key of ['pwd', 'esiContinue'] as const) if (b[key] !== undefined && typeof b[key] !== 'boolean') return { ok: false, error: 'Say yes or no for the disability and ESI continuing choices' };
+  const value: SalaryInput = { monthlyGross: round2(b.monthlyGross), pfApplicable: b.pfApplicable, esiApplicable: b.esiApplicable };
+  if (typeof b.pwd === 'boolean') value.pwd = b.pwd;
+  if (typeof b.esiContinue === 'boolean') value.esiContinue = b.esiContinue;
+  return { ok: true, value };
 }
 
 export async function saveSalary(q: Queryable, employeeId: number, v: SalaryInput, userId: number): Promise<{ ok: true; old: SalaryInput | null } | { ok: false; error: string }> {
   const exists = await q.query(`select 1 from employees where id = $1`, [employeeId]);
   if (!exists.rows[0]) return { ok: false, error: 'Employee not found' };
-  const before = await q.query<{ monthly_gross: number; pf_applicable: boolean; esi_applicable: boolean }>(
-    `select monthly_gross::float8 as monthly_gross, pf_applicable, esi_applicable from employee_salary_setup where employee_id = $1`, [employeeId]);
+  const before = await q.query<{ monthly_gross: number; pf_applicable: boolean; esi_applicable: boolean; pwd: boolean; esi_continue: boolean }>(
+    `select monthly_gross::float8 as monthly_gross, pf_applicable, esi_applicable, pwd, esi_continue from employee_salary_setup where employee_id = $1`, [employeeId]);
   await q.query(
-    `insert into employee_salary_setup (employee_id, monthly_gross, pf_applicable, esi_applicable, updated_by)
-     values ($1, $2, $3, $4, $5)
+    `insert into employee_salary_setup (employee_id, monthly_gross, pf_applicable, esi_applicable, updated_by, pwd, esi_continue)
+     values ($1, $2, $3, $4, $5, coalesce($6::boolean, false), coalesce($7::boolean, false))
      on conflict (employee_id) do update set monthly_gross = excluded.monthly_gross, pf_applicable = excluded.pf_applicable,
-       esi_applicable = excluded.esi_applicable, updated_at = now(), updated_by = excluded.updated_by`,
-    [employeeId, v.monthlyGross, v.pfApplicable, v.esiApplicable, userId],
+       esi_applicable = excluded.esi_applicable, pwd = coalesce($6::boolean, employee_salary_setup.pwd),
+       esi_continue = coalesce($7::boolean, employee_salary_setup.esi_continue), updated_at = now(), updated_by = excluded.updated_by`,
+    [employeeId, v.monthlyGross, v.pfApplicable, v.esiApplicable, userId, v.pwd ?? null, v.esiContinue ?? null],
   );
   // A correction of the salary in force today (a raise goes through Add increment, which keeps the old salary for old months).
   await setCurrentGross(q, employeeId, v.monthlyGross, istParts(new Date()).workDate);
   const old = before.rows[0];
-  return { ok: true, old: old ? { monthlyGross: old.monthly_gross, pfApplicable: old.pf_applicable, esiApplicable: old.esi_applicable } : null };
+  return { ok: true, old: old ? { monthlyGross: old.monthly_gross, pfApplicable: old.pf_applicable, esiApplicable: old.esi_applicable, pwd: old.pwd, esiContinue: old.esi_continue } : null };
 }
 
 // ── The draft sheet ──────────────────────────────────────────────────────────
@@ -126,7 +136,9 @@ export interface Skipped { employeeCode: string; employeeName: string; reason: s
 export interface DraftLine {
   id: number; employeeId: number; employeeCode: string; employeeName: string; branch: string | null;
   monthlyGross: number; daysPayable: number; workingDays: number; leaveLopDays: number; lateCount: number; lateLopDays: number; lopDays: number;
-  pfApplicable: boolean; esiApplicable: boolean; otherDeductions: number;
+  pfApplicable: boolean; esiApplicable: boolean; pwd: boolean; esiContinue: boolean; otherDeductions: number;
+  /** Working days with no check-in and no leave (and when), and the wages PF and ESI were worked on. */
+  absentDays: number; absentDates: string[]; statWages: number;
   basic: number; da: number; hra: number; otherEarnings: number; gross: number;
   pfEmployee: number; pfEmployer: number; esiEmployee: number; esiEmployer: number; pt: number; lop: number; net: number;
   editedFields: string[]; warnings: string[];
@@ -166,7 +178,7 @@ export function validateMonth(month: unknown, year: unknown): { ok: true; month:
 
 interface EmployeeFact {
   id: number; employee_code: string; employee_name: string; branch: string | null; joining_date: string | null;
-  monthly_gross: number; pf_applicable: boolean; esi_applicable: boolean; last_working_day: string | null; excluded_reason: string | null;
+  monthly_gross: number; pf_applicable: boolean; esi_applicable: boolean; pwd: boolean; esi_continue: boolean; last_working_day: string | null; excluded_reason: string | null;
 }
 
 /** Working days in the month for each person, from the same calendar rules as the dashboard (leave not considered). */
@@ -186,10 +198,47 @@ async function workingDaysByEmployee(q: Queryable, from: string, to: string): Pr
   return new Map(rows.map(r => [r.employee_id, r.n]));
 }
 
+/** What the school calendar says the month's working days are: the most of any campus. Shown for the Director to confirm. */
+export async function calendarWorkingDays(q: Queryable, month: number, year: number): Promise<number> {
+  const working = await workingDaysByEmployee(q, monthStart(year, month), monthEnd(year, month));
+  return Math.max(0, ...working.values());
+}
+
+/**
+ * Working days with no check-in and no full-day leave, for each person who marks attendance. A day on approved leave is
+ * not absent (its unpaid part is already counted as unpaid leave); a day with only a pending request still is. A half
+ * day of approved leave leaves the other half to be absent. A check-in alone counts as present, whatever happens after.
+ */
+async function absentDaysByEmployee(q: Queryable, from: string, to: string): Promise<Map<number, { date: string; weight: number }[]>> {
+  const { rows } = await q.query<{ employee_id: number; d: string; w: number }>(
+    `with days as (select g::date as d, extract(dow from g)::smallint as wd from generate_series($1::date, $2::date, interval '1 day') g)
+     select a.employee_id, to_char(days.d, 'YYYY-MM-DD') as d,
+            (1 - coalesce((select sum(l.fraction) from leave_request_days l join leave_requests r on r.id = l.request_id
+                            where l.employee_id = a.employee_id and l.leave_date = days.d and r.status = 'APPROVED'), 0))::float8 as w
+       from days
+       join attendance_employees ae on true
+       join employees e on e.id = ae.employee_id
+       join employee_campus_assignments a on a.employee_id = ae.employee_id
+       join campuses c on c.id = a.campus_id and c.is_active
+      where ${forDays(EXPECTED_BASE, 'days.d', 'days.wd')}
+        and not exists (select 1 from attendance_events ev where ev.employee_id = a.employee_id and ev.work_date = days.d
+                         and ev.event_type = 'IN' and ev.is_valid and ev.review_status <> 'REJECTED')
+      group by a.employee_id, days.d
+      order by a.employee_id, days.d`,
+    [from, to],
+  );
+  const by = new Map<number, { date: string; weight: number }[]>();
+  for (const r of rows) {
+    if (r.w <= 0) continue;
+    by.set(r.employee_id, [...(by.get(r.employee_id) ?? []), { date: r.d, weight: r.w }]);
+  }
+  return by;
+}
+
 export type GenerateResult = { ok: true; draftId: number } | { ok: false; error: string };
 
 interface ComputedLine {
-  fact: EmployeeFact; inputs: LineInputs; amounts: LineAmounts; leaveLop: number; lateCount: number; lateLop: number; warnings: string[];
+  fact: EmployeeFact; inputs: LineInputs; amounts: LineAmounts; leaveLop: number; lateCount: number; lateLop: number; absentDays: number; absentDates: string[]; warnings: string[];
 }
 interface Computed { settings: CalcSettings; log: ChainStep[]; skipped: Skipped[]; lines: ComputedLine[] }
 
@@ -198,20 +247,20 @@ interface Computed { settings: CalcSettings; log: ChainStep[]; skipped: Skipped[
  * Each step adds one line to the log shown on the dashboard. A person's monthly gross is the one that applied in that
  * month (salary history), a leaver is paid up to the last working day, and anyone taken off this month's sheet is left out.
  */
-async function computeSheet(q: Queryable, month: number, year: number, settingsOverride?: CalcSettings): Promise<Computed> {
+async function computeSheet(q: Queryable, month: number, year: number, settingsOverride?: CalcSettings, confirmedWorkingDays?: number | null): Promise<Computed> {
   const from = monthStart(year, month);
   const to = monthEnd(year, month);
   const log: ChainStep[] = [];
   const add = (title: string, detail: string) => { log.push({ step: log.length + 1, title, detail }); };
 
   const settings = settingsOverride ?? await loadSettings(q);
-  add('Read the payroll rules', `Basic ${settings.basicPct * 100}%, DA ${settings.daPct * 100}%, HRA ${settings.hraPct * 100}%, other ${settings.otherPct * 100}%; ${settings.standardDays} standard days; PF ${settings.pfEmployeeRate * 100}% capped at ${settings.pfCap}; ESI ${settings.esiEmployeeRate * 100}% + ${settings.esiEmployerRate * 100}%.`);
+  add('Read the payroll rules', `Basic ${settings.basicPct * 100}%, DA ${settings.daPct * 100}%, HRA ${settings.hraPct * 100}%, other ${settings.otherPct * 100}%; ${settings.standardDays} standard days; PF ${settings.pfEmployeeRate * 100}% on wages up to ${settings.pfCap}; ESI ${settings.esiEmployeeRate * 100}% + ${settings.esiEmployerRate * 100}% when wages are within ${settings.esiCeiling}.`);
 
   const people = await q.query<EmployeeFact>(
     `select e.id, e.employee_code, e.employee_name, e.branch, e.joining_date::text as joining_date,
             coalesce((select h.monthly_gross from employee_salary_history h where h.employee_id = e.id and h.effective_month <= $1::date
                        order by h.effective_month desc limit 1), s.monthly_gross)::float8 as monthly_gross,
-            s.pf_applicable, s.esi_applicable, s.last_working_day::text as last_working_day, x.reason as excluded_reason
+            s.pf_applicable, s.esi_applicable, s.pwd, s.esi_continue, s.last_working_day::text as last_working_day, x.reason as excluded_reason
        from employees e join employee_salary_setup s on s.employee_id = e.id
        left join payroll_month_exclusions x on x.employee_id = e.id and x.pay_month = $2 and x.pay_year = $3
       where e.status = 'ACTIVE' or s.last_working_day >= $1::date
@@ -238,9 +287,13 @@ async function computeSheet(q: Queryable, month: number, year: number, settingsO
   add('Find who is paid', `${included.length} people with a salary set-up${skipped.length ? `; ${skipped.length} left out (see the list below the sheet)` : ''}.`);
 
   const working = await workingDaysByEmployee(q, from, to);
-  const fallback = Math.max(0, ...working.values());
+  const calendar = Math.max(0, ...working.values());
+  const confirmed = confirmedWorkingDays ?? null;
+  const fallback = confirmed ?? calendar;
   const noCalendar = included.filter(i => !working.has(i.fact.id)).length;
-  add('Count working days', `From the school calendar: ${fallback} working days at most this month${noCalendar ? `. ${noCalendar} people have no campus or attendance set-up, so ${fallback} was used for them (flagged on the sheet)` : ''}.`);
+  add('Count working days', confirmed !== null
+    ? `${confirmed} working days, as confirmed for this month${confirmed !== calendar ? ` (the school calendar says ${calendar})` : ''}. It is used for everyone.`
+    : `From the school calendar: ${fallback} working days at most this month${noCalendar ? `. ${noCalendar} people have no campus or attendance set-up, so ${fallback} was used for them (flagged on the sheet)` : ''}.`);
 
   const lop = await q.query<{ employee_id: number; d: number }>(
     `select employee_id, sum(lop_days)::float8 as d from leave_requests
@@ -248,6 +301,14 @@ async function computeSheet(q: Queryable, month: number, year: number, settingsO
   );
   const lopBy = new Map(lop.rows.map(r => [r.employee_id, r.d]));
   add('Add up unpaid leave', `${[...lopBy.values()].filter(v => v > 0).length} people have approved unpaid leave (${round2([...lopBy.values()].reduce((s, v) => s + v, 0))} days in all). Only approved leave counts; a day with no check-in is never deducted.`);
+
+  const absentRows = await absentDaysByEmployee(q, from, to);
+  const absentOf = (fact: EmployeeFact): { days: number; dates: string[] } => {
+    const inside = (absentRows.get(fact.id) ?? []).filter(x => (!fact.joining_date || x.date >= fact.joining_date.slice(0, 10)) && (!fact.last_working_day || x.date <= fact.last_working_day));
+    return { days: round2(inside.reduce((n, x) => n + x.weight, 0)), dates: inside.map(x => x.date) };
+  };
+  const absentPeople = included.filter(i => absentOf(i.fact).days > 0);
+  add('Find absent days', `${absentPeople.length} people have working days with no check-in and no leave (${round2(absentPeople.reduce((n, i) => n + absentOf(i.fact).days, 0))} days in all). They count as LOP unless you mark them present.`);
 
   const lates = await q.query<{ employee_id: number; n: number }>(
     `select employee_id, count(*)::int as n from attendance_events
@@ -260,23 +321,25 @@ async function computeSheet(q: Queryable, month: number, year: number, settingsO
     : 'The late rule is switched off in the settings.');
 
   const lines: ComputedLine[] = included.map(({ fact, daysPayable }) => {
-    const workingDays = working.get(fact.id) ?? fallback;
+    const workingDays = confirmed ?? working.get(fact.id) ?? fallback;
+    const absent = absentOf(fact);
     const leaveLop = round2(lopBy.get(fact.id) ?? 0);
     const lateCount = latesBy.get(fact.id) ?? 0;
     const lateLop = lateLopDays(lateCount, settings);
     const inputs: LineInputs = {
-      monthlyGross: fact.monthly_gross, daysPayable, workingDays, lopDays: round2(leaveLop + lateLop),
-      pfApplicable: fact.pf_applicable, esiApplicable: fact.esi_applicable, otherDeductions: 0,
+      monthlyGross: fact.monthly_gross, daysPayable, workingDays, lopDays: round2(leaveLop + lateLop + absent.days),
+      pfApplicable: fact.pf_applicable, esiApplicable: fact.esi_applicable, pwd: fact.pwd, esiContinue: fact.esi_continue, otherDeductions: 0,
     };
     const amounts = calculateLine(inputs, settings);
     const warnings = [...amounts.warnings];
     if (!working.has(fact.id)) warnings.push('No campus or attendance set-up: working days are an assumption');
+    if (absent.days > 0) warnings.push(`${absent.days} absent day${absent.days === 1 ? '' : 's'} counted as LOP`);
     if (daysPayable !== settings.standardDays) {
       const joined = (fact.joining_date ?? '').slice(0, 7) === from.slice(0, 7);
       const left = (fact.last_working_day ?? '').slice(0, 7) === from.slice(0, 7);
       warnings.push(`${joined && left ? 'Joined and left' : left ? 'Left' : 'Joined'} this month: ${daysPayable} days payable`);
     }
-    return { fact, inputs, amounts, leaveLop, lateCount, lateLop, warnings };
+    return { fact, inputs, amounts, leaveLop, lateCount, lateLop, absentDays: absent.days, absentDates: absent.dates, warnings };
   });
   const totals = round2(lines.reduce((s, l) => s + l.amounts.net, 0));
   add('Work out pay, PF, ESI, PT and net', `${lines.length} people worked out. Total net pay ${totals.toFixed(2)}.`);
@@ -291,32 +354,36 @@ async function insertLine(q: Queryable, draftId: number, l: ComputedLine): Promi
     `insert into payroll_draft_lines
        (draft_id, employee_id, employee_code, employee_name, branch, monthly_gross, days_payable, working_days,
         leave_lop_days, late_count, late_lop_days, lop_days, pf_applicable, esi_applicable, other_deductions,
-        basic, da, hra, other_earnings, gross, pf_employee, pf_employer, esi_employee, esi_employer, pt, lop, net, warnings)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)`,
+        basic, da, hra, other_earnings, gross, pf_employee, pf_employer, esi_employee, esi_employer, pt, lop, net, warnings,
+        pwd, esi_continue, absent_days, absent_dates, stat_wages)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33)`,
     [
       draftId, l.fact.id, l.fact.employee_code, l.fact.employee_name, l.fact.branch, l.fact.monthly_gross, l.inputs.daysPayable, l.inputs.workingDays,
       l.leaveLop, l.lateCount, l.lateLop, l.inputs.lopDays, l.inputs.pfApplicable, l.inputs.esiApplicable, 0,
       l.amounts.basic, l.amounts.da, l.amounts.hra, l.amounts.otherEarnings, l.amounts.gross, l.amounts.pfEmployee, l.amounts.pfEmployer,
       l.amounts.esiEmployee, l.amounts.esiEmployer, l.amounts.pt, l.amounts.lop, l.amounts.net, l.warnings,
+      l.inputs.pwd ?? false, l.inputs.esiContinue ?? false, l.absentDays, l.absentDates, l.amounts.statWages,
     ],
   );
 }
 
 /** A new draft replaces the month's open draft; a finalised month is refused. */
-export async function generateDraft(pool: PoolLike, input: { month: number; year: number; userId: number }): Promise<GenerateResult> {
+export async function generateDraft(pool: PoolLike, input: { month: number; year: number; userId: number; workingDays?: number | null }): Promise<GenerateResult> {
   const { month, year, userId } = input;
+  const confirmed = input.workingDays ?? null;
+  if (confirmed !== null && (!Number.isInteger(confirmed) || confirmed < 1 || confirmed > 31)) return { ok: false, error: 'Working days must be a whole number from 1 to 31' };
 
   return withTransaction(pool, async (q): Promise<GenerateResult> => {
     const done = await q.query(`select 1 from payroll_drafts where pay_month = $1 and pay_year = $2 and status = 'FINALISED' limit 1`, [month, year]);
     if (done.rows[0]) return { ok: false, error: `${monthName(month, year)} has already been finalised. A finalised month is never recalculated.` };
 
-    const { settings, log, skipped, lines } = await computeSheet(q, month, year);
+    const { settings, log, skipped, lines } = await computeSheet(q, month, year, undefined, confirmed);
 
     await q.query(`delete from payroll_drafts where pay_month = $1 and pay_year = $2 and status = 'DRAFT'`, [month, year]);
     const header = await q.query<{ id: number }>(
-      `insert into payroll_drafts (pay_month, pay_year, settings_snapshot, chain_log, skipped, created_by)
-       values ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, $6) returning id`,
-      [month, year, JSON.stringify(settings), JSON.stringify(log), JSON.stringify(skipped), userId],
+      `insert into payroll_drafts (pay_month, pay_year, settings_snapshot, chain_log, skipped, created_by, working_days_confirmed)
+       values ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, $6, $7) returning id`,
+      [month, year, JSON.stringify(settings), JSON.stringify(log), JSON.stringify(skipped), userId, confirmed],
     );
     const draftId = header.rows[0]!.id;
     for (const l of lines) await insertLine(q, draftId, l);
@@ -358,13 +425,14 @@ export async function removeLine(pool: PoolLike, input: { lineId: number; reason
 /** Put a removed person back on this month's open sheet, worked out with the same rules the sheet was made with. */
 export async function addBackLine(pool: PoolLike, input: { draftId: number; employeeId: number; userId: number }): Promise<SheetEditResult> {
   return withTransaction<SheetEditResult>(pool, async q => {
-    const head = await q.query<{ status: string; pay_month: number; pay_year: number; settings_snapshot: CalcSettings; skipped: Skipped[] }>(
-      `select status, pay_month, pay_year, settings_snapshot, skipped from payroll_drafts where id = $1 for update`, [input.draftId]);
+    const head = await q.query<{ status: string; pay_month: number; pay_year: number; settings_snapshot: CalcSettings; skipped: Skipped[]; confirmed: number | null }>(
+      `select status, pay_month, pay_year, settings_snapshot, skipped, working_days_confirmed as confirmed from payroll_drafts where id = $1 for update`, [input.draftId]);
     const d = head.rows[0];
     if (!d) throw new AbortTransaction<SheetEditResult>({ ok: false, error: 'Draft not found', status: 404 });
     if (d.status !== 'DRAFT') throw new AbortTransaction<SheetEditResult>({ ok: false, error: 'This sheet is no longer a draft', status: 409 });
     await q.query(`delete from payroll_month_exclusions where pay_month = $1 and pay_year = $2 and employee_id = $3`, [d.pay_month, d.pay_year, input.employeeId]);
-    const sheet = await computeSheet(q, d.pay_month, d.pay_year, d.settings_snapshot);
+    if (!('esiCeiling' in d.settings_snapshot)) throw new AbortTransaction<SheetEditResult>({ ok: false, error: 'This sheet was made with the earlier payroll rules. Generate the month again first.', status: 409 });
+    const sheet = await computeSheet(q, d.pay_month, d.pay_year, d.settings_snapshot, d.confirmed);
     const line = sheet.lines.find(l => l.fact.id === input.employeeId);
     if (!line) {
       const why = sheet.skipped.find(s => s.employeeId === input.employeeId)?.reason ?? 'They are not paid in this month';
@@ -385,7 +453,7 @@ export async function addBackLine(pool: PoolLike, input: { draftId: number; empl
 
 const LINE_SELECT = `id, employee_id, employee_code, employee_name, branch, monthly_gross::float8 as monthly_gross, days_payable::float8 as days_payable,
   working_days, leave_lop_days::float8 as leave_lop_days, late_count, late_lop_days::float8 as late_lop_days, lop_days::float8 as lop_days,
-  pf_applicable, esi_applicable, other_deductions::float8 as other_deductions, basic::float8 as basic, da::float8 as da, hra::float8 as hra,
+  pf_applicable, esi_applicable, pwd, esi_continue, absent_days::float8 as absent_days, absent_dates, stat_wages::float8 as stat_wages, other_deductions::float8 as other_deductions, basic::float8 as basic, da::float8 as da, hra::float8 as hra,
   other_earnings::float8 as other_earnings, gross::float8 as gross, pf_employee::float8 as pf_employee, pf_employer::float8 as pf_employer,
   esi_employee::float8 as esi_employee, esi_employer::float8 as esi_employer, pt::float8 as pt, lop::float8 as lop, net::float8 as net,
   edited_fields, warnings`;
@@ -393,6 +461,7 @@ const LINE_SELECT = `id, employee_id, employee_code, employee_name, branch, mont
 type LineRow = {
   id: number; employee_id: number; employee_code: string; employee_name: string; branch: string | null; monthly_gross: number; days_payable: number;
   working_days: number; leave_lop_days: number; late_count: number; late_lop_days: number; lop_days: number; pf_applicable: boolean; esi_applicable: boolean;
+  pwd: boolean; esi_continue: boolean; absent_days: number; absent_dates: string[]; stat_wages: number;
   other_deductions: number; basic: number; da: number; hra: number; other_earnings: number; gross: number; pf_employee: number; pf_employer: number;
   esi_employee: number; esi_employer: number; pt: number; lop: number; net: number; edited_fields: string[]; warnings: string[];
 };
@@ -400,7 +469,8 @@ type LineRow = {
 const toLine = (r: LineRow): DraftLine => ({
   id: r.id, employeeId: r.employee_id, employeeCode: r.employee_code, employeeName: r.employee_name, branch: r.branch,
   monthlyGross: r.monthly_gross, daysPayable: r.days_payable, workingDays: r.working_days, leaveLopDays: r.leave_lop_days, lateCount: r.late_count,
-  lateLopDays: r.late_lop_days, lopDays: r.lop_days, pfApplicable: r.pf_applicable, esiApplicable: r.esi_applicable, otherDeductions: r.other_deductions,
+  lateLopDays: r.late_lop_days, lopDays: r.lop_days, pfApplicable: r.pf_applicable, esiApplicable: r.esi_applicable, pwd: r.pwd, esiContinue: r.esi_continue,
+  absentDays: r.absent_days, absentDates: r.absent_dates, statWages: r.stat_wages, otherDeductions: r.other_deductions,
   basic: r.basic, da: r.da, hra: r.hra, otherEarnings: r.other_earnings, gross: r.gross, pfEmployee: r.pf_employee, pfEmployer: r.pf_employer,
   esiEmployee: r.esi_employee, esiEmployer: r.esi_employer, pt: r.pt, lop: r.lop, net: r.net, editedFields: r.edited_fields, warnings: r.warnings,
 });
@@ -445,11 +515,11 @@ export async function listDrafts(q: Queryable): Promise<{ id: number; payMonth: 
 // ── Corrections ──────────────────────────────────────────────────────────────
 export interface LinePatch {
   monthlyGross?: number; daysPayable?: number; workingDays?: number; lopDays?: number;
-  pfApplicable?: boolean; esiApplicable?: boolean; otherDeductions?: number;
+  pfApplicable?: boolean; esiApplicable?: boolean; pwd?: boolean; esiContinue?: boolean; otherDeductions?: number;
 }
 const PATCH_FIELDS: Record<keyof LinePatch, 'number' | 'boolean'> = {
   monthlyGross: 'number', daysPayable: 'number', workingDays: 'number', lopDays: 'number',
-  pfApplicable: 'boolean', esiApplicable: 'boolean', otherDeductions: 'number',
+  pfApplicable: 'boolean', esiApplicable: 'boolean', pwd: 'boolean', esiContinue: 'boolean', otherDeductions: 'number',
 };
 
 export function validatePatch(body: unknown): { ok: true; value: LinePatch; reason: string | null } | { ok: false; error: string } {
@@ -490,27 +560,29 @@ export async function updateLine(pool: PoolLike, lineId: number, patch: LinePatc
     );
     if (head.rows[0]?.status !== 'DRAFT') return { ok: false, error: 'This sheet is no longer a draft, so it cannot be edited', status: 409 };
     const snapshot = head.rows[0].snapshot;
+    if (!('esiCeiling' in snapshot)) return { ok: false, error: 'This sheet was made with the earlier payroll rules. Generate the month again before editing it.', status: 409 };
 
     const before = toLine(row);
     const inputs: LineInputs = {
       monthlyGross: patch.monthlyGross ?? before.monthlyGross, daysPayable: patch.daysPayable ?? before.daysPayable,
       workingDays: patch.workingDays ?? before.workingDays, lopDays: patch.lopDays ?? before.lopDays,
       pfApplicable: patch.pfApplicable ?? before.pfApplicable, esiApplicable: patch.esiApplicable ?? before.esiApplicable,
+      pwd: patch.pwd ?? before.pwd, esiContinue: patch.esiContinue ?? before.esiContinue,
       otherDeductions: patch.otherDeductions ?? before.otherDeductions,
     };
     const a = calculateLine(inputs, snapshot);
     const changed = (Object.keys(patch) as (keyof LinePatch)[]).filter(k => patch[k] !== before[k]);
     const edited = [...new Set([...before.editedFields, ...changed])];
-    const warnings = [...a.warnings, ...before.warnings.filter(w => w.startsWith('No campus') || w.startsWith('Joined this month'))];
+    const warnings = [...a.warnings, ...before.warnings.filter(w => w.startsWith('No campus') || w.startsWith('Joined this month') || /absent day/.test(w))];
 
     await q.query(
       `update payroll_draft_lines set monthly_gross = $2, days_payable = $3, working_days = $4, lop_days = $5, pf_applicable = $6, esi_applicable = $7,
          other_deductions = $8, basic = $9, da = $10, hra = $11, other_earnings = $12, gross = $13, pf_employee = $14, pf_employer = $15,
-         esi_employee = $16, esi_employer = $17, pt = $18, lop = $19, net = $20, edited_fields = $21, warnings = $22, updated_at = now()
+         esi_employee = $16, esi_employer = $17, pt = $18, lop = $19, net = $20, edited_fields = $21, warnings = $22, pwd = $23, esi_continue = $24, stat_wages = $25, updated_at = now()
        where id = $1`,
       [lineId, inputs.monthlyGross, inputs.daysPayable, inputs.workingDays, inputs.lopDays, inputs.pfApplicable, inputs.esiApplicable,
         inputs.otherDeductions, a.basic, a.da, a.hra, a.otherEarnings, a.gross, a.pfEmployee, a.pfEmployer, a.esiEmployee, a.esiEmployer,
-        a.pt, a.lop, a.net, edited, warnings],
+        a.pt, a.lop, a.net, edited, warnings, inputs.pwd ?? false, inputs.esiContinue ?? false, a.statWages],
     );
     const old: Record<string, unknown> = {}; const next: Record<string, unknown> = {};
     for (const k of changed) { old[k] = before[k]; next[k] = patch[k]; }

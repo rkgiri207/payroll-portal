@@ -24,13 +24,14 @@ export const calcPatch = <T,>(path: string, body: unknown) => request<T>(path, '
 export interface CalcSettings {
   basicPct: number; daPct: number; hraPct: number; otherPct: number; standardDays: number;
   pfEmployeeRate: number; pfEmployerRate: number; pfCap: number; esiEmployeeRate: number; esiEmployerRate: number;
+  esiCeiling: number; esiCeilingPwd: number; esiExemptDailyWage: number;
   ptSlab1Upper: number; ptSlab2Upper: number; ptSlab2Amount: number; ptAboveAmount: number;
   latesPerDeduction: number; lateDeductionDays: number;
 }
 
 export interface SalaryRow {
   employeeId: number; employeeCode: string; employeeName: string; branch: string | null; status: string;
-  monthlyGross: number | null; pfApplicable: boolean | null; esiApplicable: boolean | null; lastWorkingDay?: string | null;
+  monthlyGross: number | null; pfApplicable: boolean | null; esiApplicable: boolean | null; pwd?: boolean | null; esiContinue?: boolean | null; lastWorkingDay?: string | null;
 }
 
 export interface ImportRow {
@@ -44,7 +45,9 @@ export interface Skipped { employeeCode: string; employeeName: string; reason: s
 export interface DraftLine {
   id: number; employeeId: number; employeeCode: string; employeeName: string; branch: string | null;
   monthlyGross: number; daysPayable: number; workingDays: number; leaveLopDays: number; lateCount: number; lateLopDays: number; lopDays: number;
-  pfApplicable: boolean; esiApplicable: boolean; otherDeductions: number;
+  pfApplicable: boolean; esiApplicable: boolean; pwd: boolean; esiContinue: boolean; otherDeductions: number;
+  /** Working days with no check-in and no leave, which dates, and the wages PF and ESI were worked on. */
+  absentDays: number; absentDates: string[]; statWages: number;
   basic: number; da: number; hra: number; otherEarnings: number; gross: number;
   pfEmployee: number; pfEmployer: number; esiEmployee: number; esiEmployer: number; pt: number; lop: number; net: number;
   editedFields: string[]; warnings: string[];
@@ -60,6 +63,7 @@ export interface DraftView { draft: DraftHeader; lines: DraftLine[]; totals: Dra
 export interface DraftListItem { id: number; payMonth: number; payYear: number; status: string; createdAt: string }
 
 export interface LinePatch {
+  pwd?: boolean; esiContinue?: boolean;
   monthlyGross?: number; daysPayable?: number; workingDays?: number; lopDays?: number;
   pfApplicable?: boolean; esiApplicable?: boolean; otherDeductions?: number; reason?: string;
 }

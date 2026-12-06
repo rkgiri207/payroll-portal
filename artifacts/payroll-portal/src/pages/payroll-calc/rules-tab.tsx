@@ -11,11 +11,11 @@ import { calcGet, calcKeys, calcPut, errorText, type CalcSettings } from './api'
 import { fromForm, LABELS, toForm } from './helpers';
 
 const GROUPS: { title: string; hint?: string; keys: (keyof CalcSettings)[] }[] = [
-  { title: 'Salary split', hint: 'How the monthly gross is divided. The four must add up to 100%.', keys: ['basicPct', 'daPct', 'hraPct', 'otherPct'] },
-  { title: 'Days', hint: 'Pay is pro-rated by days payable ÷ standard days.', keys: ['standardDays'] },
-  { title: 'Provident fund (PF)', hint: 'On earned Basic + DA, each capped at the monthly limit.', keys: ['pfEmployeeRate', 'pfEmployerRate', 'pfCap'] },
-  { title: 'ESI', hint: 'On earned Basic + DA.', keys: ['esiEmployeeRate', 'esiEmployerRate'] },
-  { title: 'Professional tax (PT)', hint: 'Looked up on gross pay after loss of pay.', keys: ['ptSlab1Upper', 'ptSlab2Upper', 'ptSlab2Amount', 'ptAboveAmount'] },
+  { title: 'Salary split', hint: 'How the gross is divided (the gross is worked out from the monthly CTC). The four must add up to 100%.', keys: ['basicPct', 'daPct', 'hraPct', 'otherPct'] },
+  { title: 'Days', hint: 'For someone who joined or left in the month, pay is cut by days payable ÷ standard days. Absence is cut by days present ÷ working days.', keys: ['standardDays'] },
+  { title: 'Provident fund (PF)', hint: 'On the statutory wages (Basic + DA, plus any HRA and other above half of the pay), up to the wage ceiling.', keys: ['pfEmployeeRate', 'pfEmployerRate', 'pfCap'] },
+  { title: 'ESI', hint: 'On the same statutory wages, rounded up to the next rupee. It applies only while the full-month wages are within the ceiling (or the person is continuing).', keys: ['esiEmployeeRate', 'esiEmployerRate', 'esiCeiling', 'esiCeilingPwd', 'esiExemptDailyWage'] },
+  { title: 'Professional tax (PT)', hint: 'Looked up on the pay actually earned, after absence.', keys: ['ptSlab1Upper', 'ptSlab2Upper', 'ptSlab2Amount', 'ptAboveAmount'] },
   { title: 'Lates', hint: 'Valid late check-ins in the month. Every this-many lates cost the days below. Set the first to 0 to switch the late rule off.', keys: ['latesPerDeduction', 'lateDeductionDays'] },
 ];
 

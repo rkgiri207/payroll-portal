@@ -48,25 +48,26 @@ export function fromForm(form: Record<keyof CalcSettings, string>): { ok: true; 
 
 export const LABELS: Record<keyof CalcSettings, string> = {
   basicPct: 'Basic (% of gross)', daPct: 'DA (% of gross)', hraPct: 'HRA (% of gross)', otherPct: 'Other / travel (% of gross)',
-  standardDays: 'Standard days in a month', pfEmployeeRate: 'Employee PF (%)', pfEmployerRate: 'Employer PF (%)', pfCap: 'PF cap per month (₹)',
+  standardDays: 'Standard days in a month', pfEmployeeRate: 'Employee PF (%)', pfEmployerRate: 'Employer PF (%)', pfCap: 'PF wage ceiling per month (₹)',
   esiEmployeeRate: 'Employee ESI (%)', esiEmployerRate: 'Employer ESI (%)',
+  esiCeiling: 'ESI applies up to wages of (₹)', esiCeilingPwd: 'ESI ceiling for a person with a disability (₹)', esiExemptDailyWage: 'No employee ESI at or below a daily wage of (₹)',
   ptSlab1Upper: 'No PT up to (₹)', ptSlab2Upper: 'Middle PT slab up to (₹)', ptSlab2Amount: 'PT in the middle slab (₹)', ptAboveAmount: 'PT above the middle slab (₹)',
   latesPerDeduction: 'Lates that cost pay (0 = no late rule)', lateDeductionDays: 'Days of pay lost for that many lates',
 };
 
 // ── Corrections ────────────────────────────────────────────────────────────────
-export interface EditForm { monthlyGross: string; daysPayable: string; workingDays: string; lopDays: string; otherDeductions: string; pfApplicable: boolean; esiApplicable: boolean; reason: string }
+export interface EditForm { monthlyGross: string; daysPayable: string; workingDays: string; lopDays: string; otherDeductions: string; pfApplicable: boolean; esiApplicable: boolean; pwd: boolean; esiContinue: boolean; reason: string }
 
 export const editFormOf = (l: DraftLine): EditForm => ({
   monthlyGross: String(l.monthlyGross), daysPayable: String(l.daysPayable), workingDays: String(l.workingDays), lopDays: String(l.lopDays),
-  otherDeductions: String(l.otherDeductions), pfApplicable: l.pfApplicable, esiApplicable: l.esiApplicable, reason: '',
+  otherDeductions: String(l.otherDeductions), pfApplicable: l.pfApplicable, esiApplicable: l.esiApplicable, pwd: l.pwd, esiContinue: l.esiContinue, reason: '',
 });
 
 /** Only what changed is sent. Returns an error text for a value that is not a number. */
 export function patchFromForm(form: EditForm, line: DraftLine): { ok: true; patch: LinePatch } | { ok: false; error: string } {
   const patch: LinePatch = {};
   const numbers: ['monthlyGross' | 'daysPayable' | 'workingDays' | 'lopDays' | 'otherDeductions', string][] = [
-    ['monthlyGross', 'Monthly gross'], ['daysPayable', 'Days payable'], ['workingDays', 'Working days'], ['lopDays', 'LOP days'], ['otherDeductions', 'Other deductions'],
+    ['monthlyGross', 'Monthly CTC'], ['daysPayable', 'Days payable'], ['workingDays', 'Working days'], ['lopDays', 'LOP days'], ['otherDeductions', 'Other deductions'],
   ];
   for (const [key, label] of numbers) {
     const text = String(form[key]).trim();
@@ -76,6 +77,8 @@ export function patchFromForm(form: EditForm, line: DraftLine): { ok: true; patc
   }
   if (form.pfApplicable !== line.pfApplicable) patch.pfApplicable = form.pfApplicable;
   if (form.esiApplicable !== line.esiApplicable) patch.esiApplicable = form.esiApplicable;
+  if (form.pwd !== line.pwd) patch.pwd = form.pwd;
+  if (form.esiContinue !== line.esiContinue) patch.esiContinue = form.esiContinue;
   if (Object.keys(patch).length === 0) return { ok: false, error: 'Nothing was changed' };
   if (form.reason.trim()) patch.reason = form.reason.trim();
   return { ok: true, patch };
@@ -84,7 +87,7 @@ export function patchFromForm(form: EditForm, line: DraftLine): { ok: true; patc
 /** Which fields of a line an admin changed, in plain words. */
 export const EDITED_WORDS: Record<string, string> = {
   monthlyGross: 'monthly gross', daysPayable: 'days payable', workingDays: 'working days', lopDays: 'LOP days',
-  pfApplicable: 'PF', esiApplicable: 'ESI', otherDeductions: 'other deductions',
+  pfApplicable: 'PF', esiApplicable: 'ESI', pwd: 'person with a disability', esiContinue: 'ESI continuing', otherDeductions: 'other deductions',
 };
 export const editedText = (fields: string[]): string => fields.map(f => EDITED_WORDS[f] ?? f).join(', ');
 
@@ -201,3 +204,9 @@ export function monthWords(value: string): string {
 
 export const extrasTotal = (extras: { amount: number }[] | undefined): number =>
   Math.round((extras ?? []).reduce((s, e) => s + e.amount, 0) * 100) / 100;
+
+/** A date such as 2026-11-03 as "Tue 3 Nov", for the list of absent days. */
+export function shortDate(iso: string): string {
+  const d = new Date(`${iso}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+}

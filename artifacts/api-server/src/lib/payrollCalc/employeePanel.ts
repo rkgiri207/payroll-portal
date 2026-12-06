@@ -14,7 +14,7 @@ import { listHistory, type HistoryRow } from './salaryHistory';
 export interface EmployeePanel {
   lineId: number; draftStatus: string; month: number; year: number;
   employee: { id: number; code: string; name: string; designation: string | null; branch: string | null; mobile: string | null; email: string | null; joiningDate: string | null; status: string };
-  salary: { monthlyGross: number | null; pfApplicable: boolean | null; esiApplicable: boolean | null; lastWorkingDay: string | null; history: HistoryRow[] };
+  salary: { monthlyGross: number | null; pfApplicable: boolean | null; esiApplicable: boolean | null; pwd: boolean | null; esiContinue: boolean | null; lastWorkingDay: string | null; history: HistoryRow[] };
   bank: { accountLast4: string | null; ifsc: string | null } | null;
   shift: string | null;
   extras: ExtraView[];
@@ -28,13 +28,13 @@ export async function getPanel(q: Queryable, lineId: number, includeBank: boolea
   if (!l) return null;
   const e = await q.query<{
     id: number; employee_code: string; employee_name: string; designation: string | null; branch: string | null; mobile_number: string | null;
-    email: string | null; joining_date: string | null; status: string; gross: number | null; pf: boolean | null; esi: boolean | null; last_day: string | null;
+    email: string | null; joining_date: string | null; status: string; gross: number | null; pf: boolean | null; esi: boolean | null; pwd: boolean | null; esi_continue: boolean | null; last_day: string | null;
     last4: string | null; ifsc: string | null; shift_name: string | null;
   }>(
     `select e.id, e.employee_code, e.employee_name, e.designation, e.branch, e.mobile_number, e.email, e.joining_date::text as joining_date, e.status::text as status,
             coalesce((select h.monthly_gross from employee_salary_history h where h.employee_id = e.id and h.effective_month <= make_date($2::int, $3::int, 1)
                        order by h.effective_month desc limit 1), s.monthly_gross)::float8 as gross,
-            s.pf_applicable as pf, s.esi_applicable as esi, s.last_working_day::text as last_day,
+            s.pf_applicable as pf, s.esi_applicable as esi, s.pwd, s.esi_continue, s.last_working_day::text as last_day,
             right(b.account_number, 4) as last4, b.ifsc,
             (select g.name from employee_campus_assignments a join shift_groups g on g.campus_id = a.campus_id and g.is_default
               where a.employee_id = e.id and a.kind = 'PRIMARY' and a.start_date <= make_date($2::int, $3::int, 1) and (a.end_date is null or a.end_date >= make_date($2::int, $3::int, 1))
@@ -47,7 +47,7 @@ export async function getPanel(q: Queryable, lineId: number, includeBank: boolea
   return {
     lineId, draftStatus: l.status, month: l.pay_month, year: l.pay_year,
     employee: { id: x.id, code: x.employee_code, name: x.employee_name, designation: x.designation, branch: x.branch, mobile: x.mobile_number, email: x.email, joiningDate: x.joining_date, status: x.status },
-    salary: { monthlyGross: x.gross, pfApplicable: x.pf, esiApplicable: x.esi, lastWorkingDay: x.last_day, history: await listHistory(q, l.employee_id) },
+    salary: { monthlyGross: x.gross, pfApplicable: x.pf, esiApplicable: x.esi, pwd: x.pwd, esiContinue: x.esi_continue, lastWorkingDay: x.last_day, history: await listHistory(q, l.employee_id) },
     bank: includeBank ? { accountLast4: x.last4, ifsc: x.ifsc } : null,
     shift: x.shift_name, extras,
   };

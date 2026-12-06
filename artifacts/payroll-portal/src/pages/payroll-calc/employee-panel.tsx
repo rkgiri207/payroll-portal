@@ -13,7 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
 import { calcGet, calcPatch, calcPost, calcPut, calcKeys, errorText, panelKeys, type DraftLine, type EmployeePanel } from './api';
 import { AddEarningDialog } from './add-earning-dialog';
-import { daysText, editFormOf, monthLabel, monthWords, patchFromForm, rupees, type EditForm } from './helpers';
+import { daysText, editFormOf, monthLabel, monthWords, patchFromForm, rupees, shortDate, type EditForm } from './helpers';
 import { IncrementDialog } from './increment-dialog';
 
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
@@ -52,26 +52,38 @@ export function MonthTab({ line, canEdit, isDirector, onChanged, onClose }: { li
   return (
     <form className="space-y-4" onSubmit={e => { e.preventDefault(); setError(null); save.mutate(); }}>
       <div className="grid gap-4 sm:grid-cols-2">
-        {field('m-gross', 'Monthly gross (₹)', 'monthlyGross', 'Changing it here changes this month only, unless you choose otherwise below')}
+        {field('m-gross', 'Monthly CTC (₹)', 'monthlyGross', 'Changing it here changes this month only, unless you choose otherwise below')}
         {field('m-days', 'Days payable', 'daysPayable', 'Out of the standard days')}
         {field('m-working', 'Working days this month', 'workingDays', 'LOP per day = gross ÷ this')}
-        {field('m-lop', 'LOP days', 'lopDays', `Unpaid leave ${daysText(line.leaveLopDays)} + lates ${daysText(line.lateLopDays)} (${line.lateCount} lates)`)}
+        {field('m-lop', 'LOP days', 'lopDays', `Absent ${daysText(line.absentDays)} + unpaid leave ${daysText(line.leaveLopDays)} + lates ${daysText(line.lateLopDays)} (${line.lateCount} lates)`)}
         {field('m-other', 'Other deductions (₹)', 'otherDeductions', 'Advance, recovery and so on')}
       </div>
       <div className="flex flex-wrap gap-6">
-        <div className="flex items-center gap-3"><Switch id="m-pf" checked={form.pfApplicable} disabled={!canEdit} onCheckedChange={v => set('pfApplicable', v)} /><Label htmlFor="m-pf">PF applies</Label></div>
-        <div className="flex items-center gap-3"><Switch id="m-esi" checked={form.esiApplicable} disabled={!canEdit} onCheckedChange={v => set('esiApplicable', v)} /><Label htmlFor="m-esi">ESI applies</Label></div>
+        <div className="flex items-center gap-3"><Switch id="m-pf" checked={form.pfApplicable} disabled={!canEdit} onCheckedChange={v => set('pfApplicable', v)} /><Label htmlFor="m-pf">In EPFO (PF applies)</Label></div>
+        <div className="flex items-center gap-3"><Switch id="m-esi" checked={form.esiApplicable} disabled={!canEdit} onCheckedChange={v => set('esiApplicable', v)} /><Label htmlFor="m-esi">ESI may apply</Label></div>
+        <div className="flex items-center gap-3"><Switch id="m-pwd" checked={form.pwd} disabled={!canEdit} onCheckedChange={v => set('pwd', v)} /><Label htmlFor="m-pwd">Person with a disability</Label></div>
+        <div className="flex items-center gap-3"><Switch id="m-esicont" checked={form.esiContinue} disabled={!canEdit} onCheckedChange={v => set('esiContinue', v)} /><Label htmlFor="m-esicont">ESI continuing</Label></div>
       </div>
+      {line.absentDates.length > 0 && (
+        <div className="rounded-md border border-amber-500/50 p-3 text-sm" data-testid="absent-dates">
+          <p className="font-medium">Absent: {line.absentDates.map(shortDate).join(', ')}</p>
+          <p className="mt-1 text-xs text-muted-foreground">Working days with no check-in and no full-day leave. If they did come, lower the LOP days above, add a reason, and save.</p>
+        </div>
+      )}
       <div className="grid gap-2 rounded-md bg-muted/40 p-3 text-sm sm:grid-cols-4" data-testid="breakdown">
         <div><span className="text-xs text-muted-foreground">Basic</span><div className="tabular-nums">{rupees(line.basic)}</div></div>
         <div><span className="text-xs text-muted-foreground">DA</span><div className="tabular-nums">{rupees(line.da)}</div></div>
         <div><span className="text-xs text-muted-foreground">HRA</span><div className="tabular-nums">{rupees(line.hra)}</div></div>
         <div><span className="text-xs text-muted-foreground">Travel allowance</span><div className="tabular-nums">{rupees(line.otherEarnings)}</div></div>
-        <div><span className="text-xs text-muted-foreground">Gross</span><div className="font-medium tabular-nums">{rupees(line.gross)}</div></div>
-        <div><span className="text-xs text-muted-foreground">PF (employee + employer)</span><div className="tabular-nums">{rupees(line.pfEmployee)} + {rupees(line.pfEmployer)}</div></div>
-        <div><span className="text-xs text-muted-foreground">ESI (employee + employer)</span><div className="tabular-nums">{rupees(line.esiEmployee)} + {rupees(line.esiEmployer)}</div></div>
-        <div><span className="text-xs text-muted-foreground">PT / LOP</span><div className="tabular-nums">{rupees(line.pt)} / {rupees(line.lop)}</div></div>
-        <div className="sm:col-span-4"><span className="text-xs text-muted-foreground">Net pay</span><div className="text-lg font-semibold tabular-nums">₹{rupees(line.net)}</div></div>
+        <div><span className="text-xs text-muted-foreground">Gross (full month)</span><div className="tabular-nums">{rupees(line.gross)}</div></div>
+        <div><span className="text-xs text-muted-foreground">Less absence (LOP)</span><div className="tabular-nums">{rupees(line.lop)}</div></div>
+        <div><span className="text-xs text-muted-foreground">Earned gross</span><div className="font-medium tabular-nums">{rupees(Math.round((line.gross - line.lop) * 100) / 100)}</div></div>
+        <div><span className="text-xs text-muted-foreground">Statutory wages (PF and ESI)</span><div className="tabular-nums">{rupees(line.statWages)}</div></div>
+        <div><span className="text-xs text-muted-foreground">PF (employee)</span><div className="tabular-nums">{rupees(line.pfEmployee)}</div></div>
+        <div><span className="text-xs text-muted-foreground">ESI (employee)</span><div className="tabular-nums">{rupees(line.esiEmployee)}</div></div>
+        <div><span className="text-xs text-muted-foreground">PT</span><div className="tabular-nums">{rupees(line.pt)}</div></div>
+        <div><span className="text-xs text-muted-foreground">Employer PF + ESI (inside the CTC)</span><div className="tabular-nums">{rupees(line.pfEmployer)} + {rupees(line.esiEmployer)}</div></div>
+        <div className="sm:col-span-4"><span className="text-xs text-muted-foreground">Net pay</span><div className={`text-lg font-semibold tabular-nums ${line.net < 0 ? 'text-destructive' : ''}`}>₹{rupees(line.net)}</div></div>
       </div>
       {canEdit && grossChanged && (
         <div className="space-y-2 rounded-md border border-amber-500/50 p-3" data-testid="gross-scope">

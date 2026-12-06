@@ -23,13 +23,15 @@ function SalaryDialog({ row, onClose }: { row: SalaryRow; onClose(): void }) {
   const [gross, setGross] = useState(row.monthlyGross === null ? '' : String(row.monthlyGross));
   const [pf, setPf] = useState(row.pfApplicable ?? true);
   const [esi, setEsi] = useState(row.esiApplicable ?? true);
+  const [pwd, setPwd] = useState(row.pwd ?? false);
+  const [esiContinue, setEsiContinue] = useState(row.esiContinue ?? false);
   const [error, setError] = useState<string | null>(null);
 
   const save = useMutation({
     mutationFn: () => {
       const n = Number(gross);
-      if (gross.trim() === '' || !Number.isFinite(n) || n < 0) throw new Error('Monthly gross must be an amount of 0 or more');
-      return calcPut(`/salary/${row.employeeId}`, { monthlyGross: n, pfApplicable: pf, esiApplicable: esi });
+      if (gross.trim() === '' || !Number.isFinite(n) || n < 0) throw new Error('Monthly CTC must be an amount of 0 or more');
+      return calcPut(`/salary/${row.employeeId}`, { monthlyGross: n, pfApplicable: pf, esiApplicable: esi, pwd, esiContinue });
     },
     onSuccess: () => { void client.invalidateQueries({ queryKey: calcKeys.salary }); toast({ title: 'Salary saved', description: row.employeeName }); onClose(); },
     onError: e => setError(errorText(e)),
@@ -44,12 +46,14 @@ function SalaryDialog({ row, onClose }: { row: SalaryRow; onClose(): void }) {
         </DialogHeader>
         <form className="space-y-4" onSubmit={e => { e.preventDefault(); setError(null); save.mutate(); }}>
           <div className="space-y-1.5">
-            <Label htmlFor="s-gross">Monthly gross (₹)</Label>
+            <Label htmlFor="s-gross">Monthly CTC (₹)</Label>
             <Input id="s-gross" inputMode="decimal" value={gross} onChange={e => setGross(e.target.value)} autoFocus />
           </div>
           <div className="flex flex-wrap gap-6">
-            <div className="flex items-center gap-3"><Switch id="s-pf" checked={pf} onCheckedChange={setPf} /><Label htmlFor="s-pf">PF applies</Label></div>
-            <div className="flex items-center gap-3"><Switch id="s-esi" checked={esi} onCheckedChange={setEsi} /><Label htmlFor="s-esi">ESI applies</Label></div>
+            <div className="flex items-center gap-3"><Switch id="s-pf" checked={pf} onCheckedChange={setPf} /><Label htmlFor="s-pf">In EPFO (PF applies)</Label></div>
+            <div className="flex items-center gap-3"><Switch id="s-esi" checked={esi} onCheckedChange={setEsi} /><Label htmlFor="s-esi">ESI may apply</Label></div>
+            <div className="flex items-center gap-3"><Switch id="s-pwd" checked={pwd} onCheckedChange={setPwd} /><Label htmlFor="s-pwd">Person with a disability</Label></div>
+            <div className="flex items-center gap-3"><Switch id="s-esicont" checked={esiContinue} onCheckedChange={setEsiContinue} /><Label htmlFor="s-esicont">ESI continuing from before</Label></div>
           </div>
           {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
           <DialogFooter>
@@ -160,7 +164,7 @@ export function SalaryTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
       <CardHeader className="flex-row items-start justify-between gap-4 space-y-0">
         <div>
           <CardTitle className="text-lg">Salary set-up</CardTitle>
-          <CardDescription>Each person&apos;s monthly gross, and whether PF and ESI apply. Everyone with a salary here is paid when payroll is generated.</CardDescription>
+          <CardDescription>Each person&apos;s monthly CTC (the gross is worked out from it), and whether PF and ESI apply. Everyone with a salary here is paid when payroll is generated.</CardDescription>
         </div>
         {isDirector && (
           <div className="flex flex-wrap justify-end gap-2">
@@ -185,7 +189,7 @@ export function SalaryTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
         ) : (
           <div className="overflow-x-auto">
             <Table>
-              <TableHeader><TableRow>{isDirector && <TableHead className="w-10"><span className="sr-only">Choose</span></TableHead>}<TableHead>Employee</TableHead><TableHead className="text-right">Monthly gross</TableHead><TableHead>PF</TableHead><TableHead>ESI</TableHead>{isDirector && <TableHead className="w-12" />}</TableRow></TableHeader>
+              <TableHeader><TableRow>{isDirector && <TableHead className="w-10"><span className="sr-only">Choose</span></TableHead>}<TableHead>Employee</TableHead><TableHead className="text-right">Monthly CTC</TableHead><TableHead>PF</TableHead><TableHead>ESI</TableHead>{isDirector && <TableHead className="w-12" />}</TableRow></TableHeader>
               <TableBody>
                 {shown.map(r => (
                   <TableRow key={r.employeeId}>

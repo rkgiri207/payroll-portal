@@ -21,7 +21,7 @@ const WIDTHS = [12, 28, 14, 16, 14, 12, 13, 10, 12, 12, 12, 12, 12, 14, 14, 12, 
 
 const RULE_LABELS: [keyof CalcSettings, string][] = [
   ['basicPct', 'Basic (share of gross)'], ['daPct', 'DA (share of gross)'], ['hraPct', 'HRA (share of gross)'], ['otherPct', 'Travel / other (share of gross)'],
-  ['standardDays', 'Standard days in a month'], ['pfEmployeeRate', 'Employee PF rate'], ['pfEmployerRate', 'Employer PF rate'], ['pfCap', 'PF cap per month'],
+  ['standardDays', 'Standard days in a month'], ['pfEmployeeRate', 'Employee PF rate'], ['pfEmployerRate', 'Employer PF rate'], ['pfCap', 'PF wage ceiling per month'], ['esiCeiling', 'ESI wage ceiling'], ['esiCeilingPwd', 'ESI wage ceiling (person with a disability)'], ['esiExemptDailyWage', 'No employee ESI at or below a daily wage of'],
   ['esiEmployeeRate', 'Employee ESI rate'], ['esiEmployerRate', 'Employer ESI rate'], ['ptSlab1Upper', 'No PT up to'], ['ptSlab2Upper', 'Middle PT slab up to'],
   ['ptSlab2Amount', 'PT in the middle slab'], ['ptAboveAmount', 'PT above the middle slab'], ['latesPerDeduction', 'Lates that cost pay (0 = no rule)'],
   ['lateDeductionDays', 'Days lost for that many lates'],

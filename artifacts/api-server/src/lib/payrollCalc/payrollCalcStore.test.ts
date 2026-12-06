@@ -7,13 +7,14 @@ import { moneyValue, parseSalaryWorkbook, yesNo } from './salaryImport';
 
 const S: CalcSettings = {
   basicPct: 0.5, daPct: 0.1, hraPct: 0.2, otherPct: 0.2, standardDays: 26,
-  pfEmployeeRate: 0.12, pfEmployerRate: 0.12, pfCap: 3000, esiEmployeeRate: 0.0075, esiEmployerRate: 0.0325,
+  pfEmployeeRate: 0.12, pfEmployerRate: 0.12, pfCap: 25000, esiEmployeeRate: 0.0075, esiEmployerRate: 0.0325,
+  esiCeiling: 21000, esiCeilingPwd: 25000, esiExemptDailyWage: 176,
   ptSlab1Upper: 15000, ptSlab2Upper: 20000, ptSlab2Amount: 150, ptAboveAmount: 200, latesPerDeduction: 3, lateDeductionDays: 0.5,
 };
 
 test('a rules change keeps whatever was not sent, and refuses nonsense', () => {
-  const ok = validateSettings({ pfCap: 3600 }, S);
-  assert.ok(ok.ok && ok.value.pfCap === 3600 && ok.value.basicPct === 0.5);
+  const ok = validateSettings({ pfCap: 30000 }, S);
+  assert.ok(ok.ok && ok.value.pfCap === 30000 && ok.value.basicPct === 0.5);
   const refusals: [unknown, string][] = [
     [{ basicPct: 0.6 }, '100%'],
     [{ pfEmployeeRate: 12 }, 'between 0 and 1'],
@@ -40,6 +41,11 @@ test('salary details: an amount and a yes or no for PF and ESI', () => {
     { monthlyGross: 1, pfApplicable: 'Y', esiApplicable: true }, { monthlyGross: 99_999_999, pfApplicable: true, esiApplicable: true }, null]) {
     assert.equal(validateSalary(body).ok, false, JSON.stringify(body));
   }
+});
+
+test('salary details also take the disability and ESI continuing choices, and refuse anything else', () => {
+  assert.deepEqual(validateSalary({ monthlyGross: 1000, pfApplicable: true, esiApplicable: true, pwd: true, esiContinue: false }), { ok: true, value: { monthlyGross: 1000, pfApplicable: true, esiApplicable: true, pwd: true, esiContinue: false } });
+  assert.equal(validateSalary({ monthlyGross: 1000, pfApplicable: true, esiApplicable: true, pwd: 'yes' }).ok, false);
 });
 
 test('a correction to a line accepts only the known fields and sensible values', () => {

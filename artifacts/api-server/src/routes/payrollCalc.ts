@@ -5,7 +5,7 @@ import { resolveRole, type AttendanceRole } from '../lib/attendance/adminAccess'
 import { writeAudit } from '../lib/attendance/auditStore';
 import { asPoolLike, withTransaction } from '../lib/attendance/db';
 import {
-  addBackLine, discardDraft, generateDraft, getDraft, listDrafts, listSalary, loadSettings, saveSalary, saveSettings, removeLine, updateLine,
+  addBackLine, calendarWorkingDays, discardDraft, generateDraft, getDraft, listDrafts, listSalary, loadSettings, saveSalary, saveSettings, removeLine, updateLine,
   monthName, validateMonth, validatePatch, validateSalary, validateSettings,
 } from '../lib/payrollCalc/payrollCalcStore';
 import { createAuditLog } from '../lib/audit';
@@ -128,10 +128,19 @@ router.post('/payroll-calc/salary/import/commit', directorOnly, handle(async (re
 // ── Drafts ────────────────────────────────────────────────────────────────────
 router.get('/payroll-calc/drafts', handle(async (_req, res) => { res.json({ drafts: await listDrafts(db) }); }));
 
+/** What the school calendar says the month's working days are, for the Director to confirm before generating. */
+router.get('/payroll-calc/working-days', handle(async (req, res) => {
+  const month = validateMonth(Number(req.query.month), Number(req.query.year));
+  if (!month.ok) return bad(res, month.error);
+  res.json({ calendar: await calendarWorkingDays(db, month.month, month.year) });
+}));
+
 router.post('/payroll-calc/drafts', directorOnly, handle(async (req, res) => {
   const month = validateMonth((req.body as { month?: unknown })?.month, (req.body as { year?: unknown })?.year);
   if (!month.ok) return bad(res, month.error);
-  const result = await generateDraft(db, { month: month.month, year: month.year, userId: actorOf(res).userId });
+  const wd = (req.body as { workingDays?: unknown })?.workingDays;
+  if (wd !== undefined && wd !== null && typeof wd !== 'number') return bad(res, 'Working days must be a number');
+  const result = await generateDraft(db, { month: month.month, year: month.year, userId: actorOf(res).userId, workingDays: typeof wd === 'number' ? wd : null });
   if (!result.ok) return bad(res, result.error, 409);
   res.status(201).json(await getDraft(db, result.draftId));
 }));

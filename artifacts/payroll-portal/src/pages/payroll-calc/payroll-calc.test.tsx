@@ -11,14 +11,14 @@ import { SheetTable } from './sheet-tab';
 (globalThis as { React?: typeof React }).React = React;
 
 const SETTINGS: CalcSettings = {
-  basicPct: 0.5, daPct: 0.1, hraPct: 0.2, otherPct: 0.2, standardDays: 26, pfEmployeeRate: 0.12, pfEmployerRate: 0.12, pfCap: 3000,
-  esiEmployeeRate: 0.0075, esiEmployerRate: 0.0325, ptSlab1Upper: 15000, ptSlab2Upper: 20000, ptSlab2Amount: 150, ptAboveAmount: 200,
+  basicPct: 0.5, daPct: 0.1, hraPct: 0.2, otherPct: 0.2, standardDays: 26, pfEmployeeRate: 0.12, pfEmployerRate: 0.12, pfCap: 25000,
+  esiEmployeeRate: 0.0075, esiEmployerRate: 0.0325, esiCeiling: 21000, esiCeilingPwd: 25000, esiExemptDailyWage: 176, ptSlab1Upper: 15000, ptSlab2Upper: 20000, ptSlab2Amount: 150, ptAboveAmount: 200,
   latesPerDeduction: 3, lateDeductionDays: 0.5,
 };
 
 const line = (over: Partial<DraftLine> = {}): DraftLine => ({
   id: 1, employeeId: 1, employeeCode: 'S1', employeeName: 'Asha', branch: 'Main', monthlyGross: 20000, daysPayable: 26, workingDays: 22,
-  leaveLopDays: 1, lateCount: 4, lateLopDays: 0.5, lopDays: 1.5, pfApplicable: true, esiApplicable: true, otherDeductions: 0,
+  leaveLopDays: 1, lateCount: 4, lateLopDays: 0.5, lopDays: 1.5, pfApplicable: true, esiApplicable: true, pwd: false, esiContinue: false, absentDays: 0, absentDates: [], statWages: 12000, otherDeductions: 0,
   basic: 10000, da: 2000, hra: 4000, otherEarnings: 4000, gross: 20000, pfEmployee: 1440, pfEmployer: 1440, esiEmployee: 90, esiEmployer: 390,
   pt: 150, lop: 1363.64, net: 15126.36, editedFields: [], warnings: [], ...over,
 });
@@ -56,13 +56,13 @@ test('rules are typed as percentages and sent as fractions, without drifting', (
   assert.equal(form.pfEmployeeRate, '12');
   assert.equal(form.esiEmployeeRate, '0.75');
   assert.equal(form.esiEmployerRate, '3.25');
-  assert.equal(form.pfCap, '3000');
+  assert.equal(form.pfCap, '25000');
   const back = fromForm(form);
   assert.ok(back.ok);
   if (back.ok) assert.deepEqual(back.value, SETTINGS);
   assert.ok(fromForm({ ...form, hraPct: '30' }).ok === false, 'a split over 100% is refused');
   const nonsense = fromForm({ ...form, pfCap: 'lots' });
-  assert.ok(!nonsense.ok && nonsense.error.includes('PF cap'));
+  assert.ok(!nonsense.ok && nonsense.error.includes('PF wage ceiling'));
   const empty = fromForm({ ...form, standardDays: '  ' });
   assert.ok(!empty.ok);
   const other = fromForm({ ...form, basicPct: '40', daPct: '20' });
@@ -92,7 +92,7 @@ test('the sheet lists every person with their amounts, a total row, and notes', 
   assert.ok(html.includes('Total (2 people)'));
   assert.ok(html.includes('working days are an assumption'), 'the note is available');
   assert.ok(html.includes('Edited') && html.includes('Corrected: LOP days'));
-  assert.ok(html.includes('Unpaid leave 1 + lates 0.5 (4 lates)'), 'the LOP days explain themselves');
+  assert.ok(html.includes('Absent 0 + unpaid leave 1 + lates 0.5 (4 lates)'), 'the LOP days explain themselves');
   assert.ok(html.includes('text-destructive'), 'a negative net is highlighted');
   assert.equal((html.match(/aria-label="Edit /g) ?? []).length, 2, 'every line has an edit button');
 });
@@ -271,4 +271,31 @@ test('only ready rows and confirmed name checks are saved', () => {
 test('the bank tab offers both imports: Excel and the bank\'s own text file', () => {
   const html = withClient(c => c.setQueryData(bankKeys.bank, []), <BankTab />);
   assert.ok(html.includes('data-testid="import-bank-excel"') && html.includes('Import from Excel') && html.includes('Import from bank file'));
+});
+
+test('working days are a whole number from 1 to 31, and dates are shown short', async () => {
+  const { parseWorkingDays } = await import('./working-days-dialog');
+  const { shortDate } = await import('./helpers');
+  assert.equal(parseWorkingDays('22'), 22);
+  assert.equal(parseWorkingDays(' 26 '), 26);
+  for (const bad of ['', '0', '32', '21.5', 'abc', '-3']) assert.equal(parseWorkingDays(bad), null, bad);
+  assert.equal(shortDate('2026-11-03'), 'Tue 3 Nov');
+});
+
+test('the sheet shows absent days with their dates, and the employer share is marked as inside the CTC', () => {
+  const html = renderToStaticMarkup(
+    <SheetTable view={view([line({ absentDays: 2, absentDates: ['2026-11-03', '2026-11-04'], lopDays: 3.5 })])} canEdit onEdit={() => {}} />,
+  );
+  assert.ok(html.includes('>Absent<'), 'there is an Absent column');
+  assert.ok(html.includes('Tue 3 Nov, Wed 4 Nov'), 'the dates are on hover');
+  assert.ok(html.includes('Inside the CTC, not taken from the employee'));
+  assert.ok(html.includes('Absent 2 + unpaid leave 1 + lates 0.5 (4 lates)'));
+});
+
+test('the totals row deducts only what comes off the employee', () => {
+  const v = view([line()]);
+  const t = v.totals;
+  const html = renderToStaticMarkup(<SheetTable view={v} canEdit onEdit={() => {}} />);
+  const expected = Math.round((t.lop + t.pfEmployee + t.esiEmployee + t.pt + t.otherDeductions) * 100) / 100;
+  assert.ok(html.includes(`Total deductions ${expected.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`), 'employer PF and ESI are not in the deductions');
 });

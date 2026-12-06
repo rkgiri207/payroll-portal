@@ -19,7 +19,8 @@ import { bankKeys, calcDownload, calcGet, calcKeys, calcPatch, calcPost, errorTe
 import { SheetProgress } from './sheet-progress';
 import { AddEarningDialog } from './add-earning-dialog';
 import { EmployeePanelDialog } from './employee-panel';
-import { daysText, editedText, extrasSummary, extrasTotal, monthLabel, payableOf, previousMonth, rupees, yearChoices } from './helpers';
+import { WorkingDaysDialog } from './working-days-dialog';
+import { daysText, editedText, extrasSummary, extrasTotal, monthLabel, payableOf, previousMonth, rupees, shortDate, yearChoices } from './helpers';
 import { Checkbox } from '@/components/ui/checkbox';
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -28,7 +29,7 @@ export function SheetTable({ view, canEdit, onEdit, selectable = false, selected
   view: DraftView; canEdit: boolean; onEdit(line: DraftLine): void; selectable?: boolean; selected?: Set<number>; onToggle?(employeeId: number, on: boolean): void;
 }) {
   const t = view.totals;
-  const deductions = Math.round((t.lop + t.pfEmployee + t.pfEmployer + t.esiEmployee + t.esiEmployer + t.pt + t.otherDeductions) * 100) / 100;
+  const deductions = Math.round((t.lop + t.pfEmployee + t.esiEmployee + t.pt + t.otherDeductions) * 100) / 100;
   return (
     <div className="overflow-x-auto" data-testid="payroll-sheet">
       <Table>
@@ -36,15 +37,16 @@ export function SheetTable({ view, canEdit, onEdit, selectable = false, selected
           <TableRow>
             {selectable && <TableHead className="w-10"><span className="sr-only">Choose</span></TableHead>}
             <TableHead className="sticky left-0 z-10 bg-background">Employee</TableHead>
-            <TableHead className="text-right">Gross</TableHead>
+            <TableHead className="text-right" title="The full-month gross worked from the CTC">Gross</TableHead>
             <TableHead className="text-right">Days paid</TableHead>
             <TableHead className="text-right">Working days</TableHead>
+            <TableHead className="text-right">Absent</TableHead>
             <TableHead className="text-right">LOP days</TableHead>
             <TableHead className="text-right">LOP ₹</TableHead>
             <TableHead className="text-right">PF (emp)</TableHead>
-            <TableHead className="text-right">PF (er)</TableHead>
+            <TableHead className="text-right" title="Inside the CTC, not taken from the employee">PF (er)</TableHead>
             <TableHead className="text-right">ESI (emp)</TableHead>
-            <TableHead className="text-right">ESI (er)</TableHead>
+            <TableHead className="text-right" title="Inside the CTC, not taken from the employee">ESI (er)</TableHead>
             <TableHead className="text-right">PT</TableHead>
             <TableHead className="text-right">Other</TableHead>
             <TableHead className="text-right">Net pay</TableHead>
@@ -70,7 +72,8 @@ export function SheetTable({ view, canEdit, onEdit, selectable = false, selected
               <TableCell className="text-right tabular-nums">{rupees(l.gross)}</TableCell>
               <TableCell className="text-right tabular-nums">{daysText(l.daysPayable)}</TableCell>
               <TableCell className="text-right tabular-nums">{l.workingDays}</TableCell>
-              <TableCell className="text-right tabular-nums" title={`Unpaid leave ${daysText(l.leaveLopDays)} + lates ${daysText(l.lateLopDays)} (${l.lateCount} lates)`}>{daysText(l.lopDays)}</TableCell>
+              <TableCell className="text-right tabular-nums" title={l.absentDates.map(shortDate).join(', ')}>{l.absentDays > 0 ? daysText(l.absentDays) : '—'}</TableCell>
+              <TableCell className="text-right tabular-nums" title={`Absent ${daysText(l.absentDays)} + unpaid leave ${daysText(l.leaveLopDays)} + lates ${daysText(l.lateLopDays)} (${l.lateCount} lates)`}>{daysText(l.lopDays)}</TableCell>
               <TableCell className="text-right tabular-nums">{rupees(l.lop)}</TableCell>
               <TableCell className="text-right tabular-nums">{rupees(l.pfEmployee)}</TableCell>
               <TableCell className="text-right tabular-nums">{rupees(l.pfEmployer)}</TableCell>
@@ -92,7 +95,7 @@ export function SheetTable({ view, canEdit, onEdit, selectable = false, selected
             {selectable && <TableCell />}
             <TableCell className="sticky left-0 bg-muted font-semibold">Total ({t.people} people)</TableCell>
             <TableCell className="text-right tabular-nums">{rupees(t.gross)}</TableCell>
-            <TableCell /><TableCell /><TableCell />
+            <TableCell /><TableCell /><TableCell /><TableCell />
             <TableCell className="text-right tabular-nums">{rupees(t.lop)}</TableCell>
             <TableCell className="text-right tabular-nums">{rupees(t.pfEmployee)}</TableCell>
             <TableCell className="text-right tabular-nums">{rupees(t.pfEmployer)}</TableCell>
@@ -218,6 +221,7 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [earning, setEarning] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
+  const [askDays, setAskDays] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [finalising, setFinalising] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -235,13 +239,14 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
   useEffect(() => { setError(null); }, [month, year]);
 
   const generate = useMutation({
-    mutationFn: () => calcPost<DraftView>('/drafts', { month, year }),
+    mutationFn: (workingDays: number) => calcPost<DraftView>('/drafts', { month, year, workingDays }),
     onSuccess: result => {
+      setAskDays(false);
       client.setQueryData(calcKeys.draft(result.draft.id), result);
       void client.invalidateQueries({ queryKey: calcKeys.drafts });
       toast({ title: `${monthLabel(month, year)} payroll calculated`, description: `${result.totals.people} people, net pay ₹${rupees(result.totals.net)}` });
     },
-    onError: e => setError(errorText(e)),
+    onError: e => { setAskDays(false); setError(errorText(e)); },
   });
   const discard = useMutation({
     mutationFn: () => calcPost(`/drafts/${current!.id}/discard`, {}),
@@ -296,7 +301,7 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
             </Select>
           </div>
           {isDirector && (
-            <Button onClick={() => { setError(null); if (isOpen) setConfirmReplace(true); else generate.mutate(); }}
+            <Button onClick={() => { setError(null); if (isOpen) setConfirmReplace(true); else setAskDays(true); }}
               disabled={generate.isPending || view.data?.draft.status === 'FINALISED'} data-testid="generate-payroll">
               <Play className="mr-2 h-4 w-4" />{generate.isPending ? 'Calculating…' : isOpen ? 'Generate again' : 'Generate payroll'}
             </Button>
@@ -337,13 +342,32 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
             {[
               ['People paid', String(view.data.totals.people)],
               ['Total gross', `₹${rupees(view.data.totals.gross)}`],
-              ['Total deductions', `₹${rupees(Math.round((view.data.totals.lop + view.data.totals.pfEmployee + view.data.totals.pfEmployer + view.data.totals.esiEmployee + view.data.totals.esiEmployer + view.data.totals.pt + view.data.totals.otherDeductions) * 100) / 100)}`],
+              ['Total deductions', `₹${rupees(Math.round((view.data.totals.lop + view.data.totals.pfEmployee + view.data.totals.esiEmployee + view.data.totals.pt + view.data.totals.otherDeductions) * 100) / 100)}`],
               ['Net pay', `₹${rupees(view.data.totals.net)}`],
               ...((view.data.totals.extras ?? 0) > 0 ? [['Extra earnings (after net)', `₹${rupees(view.data.totals.extras ?? 0)}`], ['Total to pay', `₹${rupees(view.data.totals.payable ?? view.data.totals.net)}`]] : []),
             ].map(([label, value]) => (
               <Card key={label}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="text-xl font-semibold tabular-nums">{value}</p></CardContent></Card>
             ))}
           </div>
+
+          {isOpen && view.data.lines.some(l => l.absentDays > 0) && (
+            <Card data-testid="absent-review">
+              <CardHeader>
+                <CardTitle className="text-base">Check absent days</CardTitle>
+                <CardDescription>Working days with no check-in and no full-day leave. They count as LOP. If someone did come, open them, lower the LOP days and save.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ul className="space-y-2 text-sm">
+                  {view.data.lines.filter(l => l.absentDays > 0).map(l => (
+                    <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 border-b pb-2 last:border-0">
+                      <span><span className="font-medium">{l.employeeName}</span> <span className="text-muted-foreground">· {daysText(l.absentDays)} {l.absentDays === 1 ? 'day' : 'days'}: {l.absentDates.slice(0, 6).map(shortDate).join(', ')}{l.absentDates.length > 6 ? `, and ${l.absentDates.length - 6} more` : ''}</span></span>
+                      <Button size="sm" variant="outline" onClick={() => setEditing(l)}>Review</Button>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader className="flex-row items-start justify-between gap-3 space-y-0">
@@ -407,6 +431,7 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
             void client.invalidateQueries({ queryKey: calcKeys.draft(current.id) });
           }} />
       )}
+      {askDays && <WorkingDaysDialog month={month} year={year} replacing={isOpen} pending={generate.isPending} onConfirm={days => generate.mutate(days)} onClose={() => setAskDays(false)} />}
       {editing && <EmployeePanelDialog key={editing.id} line={editing} role={role} onClose={() => setEditing(null)} onChanged={refreshSheet} />}
       {earning && view.data && chosen.length > 0 && (
         <AddEarningDialog month={view.data.draft.payMonth} year={view.data.draft.payYear} people={chosen} onClose={() => setEarning(false)}
@@ -421,7 +446,7 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep the draft</AlertDialogCancel>
-            <AlertDialogAction onClick={() => generate.mutate()}>Replace it</AlertDialogAction>
+            <AlertDialogAction onClick={() => setAskDays(true)}>Replace it</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

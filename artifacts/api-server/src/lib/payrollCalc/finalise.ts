@@ -23,7 +23,7 @@ export interface RecordValues {
   employeeCode: string; employeeName: string; mobileNumber: string | null; email: string | null; designation: string | null; branch: string | null;
   joiningDate: string | null;
   basic: string; da: string; hra: string; otherEarnings: string | null; grossSalary: string;
-  pfEmployee: string; pfEmployer: string; esiEmployee: string; esiEmployer: string; pt: string; lop: string; otherDeductions: string; netSalary: string;
+  pfEmployee: string; pfEmployer: string | null; esiEmployee: string; esiEmployer: string | null; pt: string; lop: string; otherDeductions: string; netSalary: string;
   additionalComponents: Record<string, string>;
 }
 
@@ -35,19 +35,20 @@ export function recordFromLine(l: DraftLine, e: EmployeeFacts): RecordValues {
     employeeCode: l.employeeCode, employeeName: l.employeeName, mobileNumber: mobile.valid ? mobile.normalized : null,
     email: e.email?.trim() || null, designation: e.designation?.trim() || null, branch: l.branch, joiningDate: e.joiningDate,
     basic: money(l.basic), da: money(l.da), hra: money(l.hra), otherEarnings: null, grossSalary: money(l.gross),
-    pfEmployee: money(l.pfEmployee), pfEmployer: money(l.pfEmployer), esiEmployee: money(l.esiEmployee), esiEmployer: money(l.esiEmployer),
+    // The employer's PF and ESI are part of the CTC, not taken from the employee, so the payslip does not list them as deductions.
+    pfEmployee: money(l.pfEmployee), pfEmployer: null, esiEmployee: money(l.esiEmployee), esiEmployer: null,
     pt: money(l.pt), lop: money(l.lop), otherDeductions: money(l.otherDeductions), netSalary: money(l.net),
     // Bonus, incentive, arrears and so on: the payslip prints these as 'added after net pay'; the net itself is unchanged.
     additionalComponents: { [TRAVEL_LABEL]: money(l.otherEarnings), ...Object.fromEntries((l.extras ?? []).map(x => [x.label, money(x.amount)])) },
   };
 }
 
-/** The run's totals, worked out the way an upload does: deductions are PF, ESI, PT, LOP and other deductions. */
+/** The run's totals, worked out the way an upload does: deductions are the employee's PF and ESI, PT, LOP and other deductions. */
 export function runTotals(lines: DraftLine[]): { totalGross: string; totalDeductions: string; totalNet: string } {
   let gross = 0; let deductions = 0; let net = 0;
   for (const l of lines) {
     gross += l.gross; net += l.net;
-    deductions += l.pfEmployee + l.pfEmployer + l.esiEmployee + l.esiEmployer + l.pt + l.lop + l.otherDeductions;
+    deductions += l.pfEmployee + l.esiEmployee + l.pt + l.lop + l.otherDeductions;
   }
   return { totalGross: money(gross), totalDeductions: money(deductions), totalNet: money(net) };
 }

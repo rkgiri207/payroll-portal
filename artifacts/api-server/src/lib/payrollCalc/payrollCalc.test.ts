@@ -2,93 +2,119 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculateLine, daysPayableFor, lateLopDays, round2, type CalcSettings, type LineInputs } from './payrollCalc';
 
-/** The values on the Settings sheet of the October workbook. */
+/** The values on the Settings sheet of the "AP Payroll with Ceilings" workbook. */
 const S: CalcSettings = {
   basicPct: 0.5, daPct: 0.1, hraPct: 0.2, otherPct: 0.2, standardDays: 26,
-  pfEmployeeRate: 0.12, pfEmployerRate: 0.12, pfCap: 3000, esiEmployeeRate: 0.0075, esiEmployerRate: 0.0325,
+  pfEmployeeRate: 0.12, pfEmployerRate: 0.12, pfCap: 25000, esiEmployeeRate: 0.0075, esiEmployerRate: 0.0325,
+  esiCeiling: 21000, esiCeilingPwd: 25000, esiExemptDailyWage: 176,
   ptSlab1Upper: 15000, ptSlab2Upper: 20000, ptSlab2Amount: 150, ptAboveAmount: 200,
   latesPerDeduction: 3, lateDeductionDays: 0.5,
 };
 const line = (over: Partial<LineInputs>): LineInputs => ({
-  monthlyGross: 20000, daysPayable: 26, workingDays: 13, lopDays: 0, pfApplicable: true, esiApplicable: true, otherDeductions: 0, ...over,
+  monthlyGross: 15000, daysPayable: 26, workingDays: 22, lopDays: 0, pfApplicable: true, esiApplicable: true, otherDeductions: 0, ...over,
 });
+const pick = (r: ReturnType<typeof calculateLine>) => [r.gross, r.lop, r.statWages, r.pfEmployee, r.pfEmployer, r.esiEmployee, r.esiEmployer, r.pt, r.net];
 
-test('a full month with PF and ESI, worked out by hand', () => {
+// The next four lines are the rows of the workbook, worked out there by its own formulas.
+test('a full month matches the workbook: CTC 15,000 gives gross 13,743 and net 12,692', () => {
   const r = calculateLine(line({}), S);
-  assert.deepEqual([r.basic, r.da, r.hra, r.otherEarnings, r.gross], [10000, 2000, 4000, 4000, 20000]);
-  assert.deepEqual([r.pfEmployee, r.pfEmployer, r.esiEmployee, r.esiEmployer], [1440, 1440, 90, 390]);
-  assert.equal(r.pt, 150, 'gross of exactly 20,000 is still in the middle slab');
-  assert.equal(r.lop, 0);
-  assert.equal(r.net, 16490);   // 20000 - 1440 - 1440 - 90 - 390 - 150
+  assert.deepEqual([r.basic, r.da, r.hra, r.otherEarnings], [6871, 1374, 2749, 2749]);
+  assert.deepEqual(pick(r), [13743, 0, 8245, 989, 989, 62, 268, 0, 12692]);
+  assert.equal(r.gross - r.lop + r.pfEmployer + r.esiEmployer, 15000, 'gross + employer PF + employer ESI is the CTC');
   assert.deepEqual(r.warnings, []);
 });
 
-test('LOP is gross divided by working days times LOP days, and PT looks at pay after LOP', () => {
-  const r = calculateLine(line({ monthlyGross: 15000, lopDays: 5 }), S);
-  assert.equal(r.lop, 5769.23);                 // 15000 / 13 x 5
-  assert.equal(r.pt, 0, '15000 - 5769.23 is under the first slab');
-  assert.equal(r.esiEmployee, 67.5);
-  assert.equal(r.esiEmployer, 292.5);
-  assert.equal(r.net, 6710.77);                 // 15000 - 5769.23 - 1080 - 1080 - 67.5 - 292.5
+test('two days of LOP cut every earning, and PF and ESI follow the reduced wages', () => {
+  const r = calculateLine(line({ lopDays: 2 }), S);
+  assert.deepEqual(pick(r), [13743, 1249, 7496, 900, 900, 57, 244, 0, 11537]);   // earned gross 12,494
 });
 
-test('half a day of LOP works', () => {
-  const r = calculateLine(line({ monthlyGross: 26000, lopDays: 0.5 }), S);
-  assert.equal(r.lop, 1000);                    // 26000 / 13 x 0.5
+test('a higher CTC pays the top PT and still reconciles to the CTC', () => {
+  const r = calculateLine(line({ monthlyGross: 30000 }), S);
+  assert.deepEqual(pick(r), [27486, 0, 16492, 1979, 1979, 124, 536, 200, 25183]);
+  assert.ok(Math.abs(r.gross + r.pfEmployer + r.esiEmployer - 30000) <= 1);
 });
 
-test('PF is capped, ESI can be switched off, and a high salary pays the top PT', () => {
-  const r = calculateLine(line({ monthlyGross: 52500, esiApplicable: false }), S);
+test('19 days of LOP no longer gives a negative net: the absence is taken once', () => {
+  const r = calculateLine(line({ lopDays: 19 }), S);
+  assert.deepEqual(pick(r), [13743, 11869, 1124, 135, 135, 9, 37, 0, 1730]);
+});
+
+test('PF is worked on at most the wage ceiling; above it the employer PF is fixed and the CTC still reconciles', () => {
+  const r = calculateLine(line({ monthlyGross: 80000 }), S);
   assert.equal(r.pfEmployee, 3000);
   assert.equal(r.pfEmployer, 3000);
-  assert.equal(r.esiEmployee, 0);
-  assert.equal(r.esiEmployer, 0);
+  assert.equal(r.esiCovered, false, 'statutory wages are far above the ESI ceiling');
+  assert.deepEqual([r.esiEmployee, r.esiEmployer], [0, 0]);
   assert.equal(r.pt, 200);
-  assert.equal(r.net, 46300);                   // 52500 - 3000 - 3000 - 200
+  assert.ok(Math.abs(r.gross + r.pfEmployer - 80000) <= 1);
 });
 
-test('PF off means no PF at all, and other deductions come off the net', () => {
-  const r = calculateLine(line({ pfApplicable: false, otherDeductions: 500 }), S);
-  assert.equal(r.pfEmployee, 0);
-  assert.equal(r.pfEmployer, 0);
-  assert.equal(r.net, 20000 - 90 - 390 - 150 - 500);
+test('ESI stops above the ceiling unless the person is continuing, and the disability ceiling is higher', () => {
+  const high = calculateLine(line({ monthlyGross: 40000 }), S);
+  assert.equal(high.esiCovered, false);
+  const continuing = calculateLine(line({ monthlyGross: 40000, esiContinue: true }), S);
+  assert.equal(continuing.esiCovered, true);
+  assert.ok(continuing.esiEmployer > 0);
+  // A CTC of 42,000 gives statutory wages of about 23,000: above 21,000 but within 25,000 for a person with a disability.
+  const between = calculateLine(line({ monthlyGross: 42000 }), S);
+  assert.equal(between.esiCovered, false);
+  assert.equal(calculateLine(line({ monthlyGross: 42000, pwd: true }), S).esiCovered, true);
 });
 
-test('days payable pro-rates every component, and a half rupee rounds up like Excel', () => {
-  const r = calculateLine(line({ monthlyGross: 15001, daysPayable: 13 }), S);
-  assert.equal(r.basic, 3750.5);                // ROUND(7500.5, 0) = 7501; 7501 / 26 x 13 = 3750.5
+test('ESI can be switched off, and PF off means no PF at all', () => {
+  const noEsi = calculateLine(line({ esiApplicable: false }), S);
+  assert.deepEqual([noEsi.esiEmployee, noEsi.esiEmployer], [0, 0]);
+  assert.ok(Math.abs(noEsi.gross + noEsi.pfEmployer - 15000) <= 1, 'without ESI the whole CTC is gross + employer PF');
+  const noPf = calculateLine(line({ pfApplicable: false, otherDeductions: 500 }), S);
+  assert.deepEqual([noPf.pfEmployee, noPf.pfEmployer], [0, 0]);
+  assert.equal(noPf.net, round2(noPf.gross - noPf.esiEmployee - noPf.pt - 500));
 });
 
-test('PT slab edges', () => {
-  const pt = (gross: number) => calculateLine(line({ monthlyGross: gross, workingDays: 26 }), S).pt;
-  assert.equal(pt(15000), 0);
-  assert.equal(pt(15001), 150);
-  assert.equal(pt(20000), 150);
-  assert.equal(pt(20001), 200);
+test('a low daily wage pays no employee ESI, but the employer still pays', () => {
+  const r = calculateLine(line({ monthlyGross: 6000 }), S);   // statutory wages of about 3,300 over 22 days: 150 a day
+  assert.equal(r.esiEmployee, 0);
+  assert.ok(r.esiEmployer > 0);
+});
+
+test('someone who joined mid-month: the days employed cut the earnings first', () => {
+  const r = calculateLine(line({ daysPayable: 13 }), S);   // 13 of 26 standard days
+  assert.equal(r.gross, 6871);   // each earning is half of the full month, rounded to the rupee
+  assert.equal(r.lop, 0, 'not being employed is not LOP');
+});
+
+test('PT looks at the earned gross, at the slab edges', () => {
+  // A CTC that gives a gross of exactly the edges is hard to hit, so check either side of an edge.
+  assert.equal(calculateLine(line({ monthlyGross: 16000, pfApplicable: false, esiApplicable: false }), S).pt, 150);
+  assert.equal(calculateLine(line({ monthlyGross: 14000, pfApplicable: false, esiApplicable: false }), S).pt, 0);
+  assert.equal(calculateLine(line({ monthlyGross: 22000, pfApplicable: false, esiApplicable: false }), S).pt, 200);
+  // Absence can bring the earned gross under a slab.
+  assert.equal(calculateLine(line({ monthlyGross: 22000, pfApplicable: false, esiApplicable: false, lopDays: 11 }), S).pt, 0);
 });
 
 test('every amount has at most two decimals, and the rows add up to the net exactly', () => {
-  for (const gross of [10001, 13333, 17777, 19999.99, 23456.78, 41234.5]) {
-    for (const lopDays of [0, 0.5, 1, 3.5]) {
-      const r = calculateLine(line({ monthlyGross: gross, lopDays, daysPayable: 24 }), S);
+  for (const ctc of [10001, 13333, 17777, 19999.99, 23456.78, 41234.5, 75000]) {
+    for (const lopDays of [0, 0.5, 1, 3.5, 21]) {
+      const r = calculateLine(line({ monthlyGross: ctc, lopDays, daysPayable: 24 }), S);
       for (const v of [r.basic, r.da, r.hra, r.otherEarnings, r.gross, r.pfEmployee, r.pfEmployer, r.esiEmployee, r.esiEmployer, r.pt, r.lop, r.net]) {
         assert.equal(round2(v), v, `${v} has more than two decimals`);
       }
-      assert.equal(round2(r.basic + r.da + r.hra + r.otherEarnings), r.gross);
-      assert.equal(round2(r.gross - r.lop - r.pfEmployee - r.pfEmployer - r.esiEmployee - r.esiEmployer - r.pt - r.otherDeductions), r.net);
+      assert.equal(r.basic + r.da + r.hra + r.otherEarnings, r.gross);
+      assert.equal(round2(r.gross - r.lop - r.pfEmployee - r.esiEmployee - r.pt - r.otherDeductions), r.net);
+      assert.ok(r.lop >= 0, 'absence never adds pay');
     }
   }
 });
 
 test('LOP more than the working days is capped, and a month with no working days has no LOP', () => {
-  const capped = calculateLine(line({ lopDays: 20 }), S);
-  assert.equal(capped.lop, 20000);
+  const capped = calculateLine(line({ lopDays: 30 }), S);
+  assert.equal(capped.lop, capped.gross, 'every day lost: nothing earned');
   assert.ok(capped.warnings.some(w => w.includes('capped')));
   const none = calculateLine(line({ workingDays: 0, lopDays: 2 }), S);
-  assert.equal(none.lop, 0);
+  assert.equal(none.lop, 0, 'with no working days known, nobody is paid nothing by accident');
   assert.ok(none.warnings.length > 0);
-  const negative = calculateLine(line({ lopDays: -1 }), S);
-  assert.equal(negative.lop, 0);
+  assert.equal(none.net, calculateLine(line({}), S).net);
+  assert.equal(calculateLine(line({ lopDays: -1 }), S).lop, 0);
 });
 
 test('a negative net is flagged, never hidden', () => {

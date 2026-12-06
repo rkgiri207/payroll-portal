@@ -117,3 +117,70 @@ test('extra earnings go onto the record by name, the net is untouched, and the e
   assert.equal(summary.parseError, null);
   assert.ok(summary.textShowOperatorCount > 0);
 });
+
+// ── Wage-slip figures ──────────────────────────────────────────────────────────
+import { calculateLine, type CalcSettings } from './payrollCalc';
+import { maskAccount, payslipCalcFor } from './finalise';
+
+const RULES: CalcSettings = {
+  basicPct: 0.5, daPct: 0.1, hraPct: 0.2, otherPct: 0.2, standardDays: 26,
+  pfEmployeeRate: 0.12, pfEmployerRate: 0.12, pfCap: 25000, esiEmployeeRate: 0.0075, esiEmployerRate: 0.0325,
+  esiCeiling: 21000, esiCeilingPwd: 25000, esiExemptDailyWage: 176,
+  ptSlab1Upper: 15000, ptSlab2Upper: 20000, ptSlab2Amount: 150, ptAboveAmount: 200,
+  latesPerDeduction: 3, lateDeductionDays: 0.5,
+};
+
+/** The sheet line the calculator would store for CTC 15,000 with 2 LOP days in a 22-day month (the workbook's row B). */
+function sheetLine(lopDays: number): DraftLine {
+  const inputs = { monthlyGross: 15000, daysPayable: 26, workingDays: 22, lopDays, pfApplicable: true, esiApplicable: true, pwd: false, esiContinue: false, otherDeductions: 0 };
+  const a = calculateLine(inputs, RULES);
+  return line({ ...inputs, basic: a.basic, da: a.da, hra: a.hra, otherEarnings: a.otherEarnings, gross: a.gross, pfEmployee: a.pfEmployee, pfEmployer: a.pfEmployer, esiEmployee: a.esiEmployee, esiEmployer: a.esiEmployer, pt: a.pt, lop: a.lop, net: a.net, statWages: a.statWages });
+}
+
+test('the wage-slip figures match the workbook row and the stored net pay', () => {
+  const c = payslipCalcFor(sheetLine(2), RULES, { account: '123456781234', ifsc: 'SBIN0001234' })!;
+  assert.ok(c);
+  assert.equal(c.monthlyCtc, 15000);
+  assert.deepEqual([c.workingDays, c.daysPayable, c.lopDays], [22, 20, 2]);
+  assert.deepEqual([c.rate.gross, c.earned.gross], [13743, 12494]);
+  assert.equal(c.earned.basic + c.earned.da + c.earned.hra + c.earned.other, c.earned.gross);
+  assert.equal(c.earned.basic + c.earned.da + c.allowancesAboveHalf, c.statWages, 'the two statutory lines add up to the wages PF and ESI were worked on');
+  assert.deepEqual([c.statWages, c.employerPf, c.employerEsi], [7496, 900, 244]);
+  assert.equal(c.costToCompany, 12494 + 900 + 244);
+  assert.deepEqual([c.pfPct, c.esiPct, c.employerEsiPct], [12, 0.75, 3.25]);
+  assert.deepEqual([c.bankAccount, c.ifsc], ['XXXXXXXX1234', 'SBIN0001234']);
+});
+
+test('a full month has no loss of pay and earned equals the rate', () => {
+  const c = payslipCalcFor(sheetLine(0), RULES, { account: null, ifsc: null })!;
+  assert.deepEqual([c.lopDays, c.daysPayable], [0, 22]);
+  assert.deepEqual(c.rate, c.earned);
+  assert.deepEqual([c.bankAccount, c.ifsc], [null, null]);
+});
+
+test('if the rules no longer reproduce the stored net pay, no wage-slip figures are kept (the plain payslip is used)', () => {
+  assert.equal(payslipCalcFor({ ...sheetLine(2), net: 1 }, RULES, { account: null, ifsc: null }), null);
+});
+
+test('account numbers are masked to the last four digits', () => {
+  assert.equal(maskAccount('123456781234'), 'XXXXXXXX1234');
+  assert.equal(maskAccount('1234'), '1234');
+  assert.equal(maskAccount('  '), null);
+  assert.equal(maskAccount(null), null);
+});
+
+test('the wage slip renders a valid PDF when the record carries the wage-slip figures', async () => {
+  registerPayslipFonts(path.join(fontDirectory, 'NotoSans-Regular.ttf'), path.join(fontDirectory, 'NotoSans-Bold.ttf'));
+  const calc = payslipCalcFor(sheetLine(2), RULES, { account: '123456781234', ifsc: 'SBIN0001234' })!;
+  const r = recordFromLine(sheetLine(2), { designation: 'Teacher', email: null, mobile: null, joiningDate: '2024-06-01' }, calc);
+  assert.deepEqual(r.payslipCalc, calc);
+  const pdf = await renderToBuffer(React.createElement(PayslipDocument, {
+    record: { id: 1, ...r, additionalComponents: { ...r.additionalComponents, 'Diwali Bonus': '1000.00' } },
+    run: { payrollMonth: 11, payrollYear: 2026 }, company: { companyName: 'Sample School', address: 'Sample address', phone: '0000000000' },
+  }) as React.ReactElement<any>);
+  const summary = summarizePdf(pdf);
+  assert.equal(summary.validPdfHeader, true);
+  assert.equal(summary.pageObjectCount, 1, 'the wage slip fits on one page');
+  assert.ok(summary.textShowOperatorCount > 20);
+  assert.equal(summary.parseError, null);
+});

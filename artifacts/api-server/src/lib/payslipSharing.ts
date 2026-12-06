@@ -15,6 +15,7 @@ import {
 import {
   PayslipDocument,
   payslipFilename,
+  type PayslipRecord,
 } from '../../../payroll-portal/src/lib/payslip/PayslipDocument';
 import { ObjectNotFoundError, ObjectStorageService, STORAGE_BUCKETS } from './objectStorage';
 import { logger } from './logger';
@@ -109,7 +110,7 @@ async function renderPayslip(payrollRecordId: number): Promise<{ buffer: Buffer;
   registerServerPayslipFonts();
   const run = { payrollMonth: row.run.payrollMonth, payrollYear: row.run.payrollYear };
   const document = React.createElement(PayslipDocument, {
-    record: row.record,
+    record: row.record as unknown as PayslipRecord,
     run,
     company: {
       companyName: company.companyName,
@@ -124,7 +125,7 @@ async function renderPayslip(payrollRecordId: number): Promise<{ buffer: Buffer;
   logger.info({ pdfSummary: summarizePdf(buffer) }, 'Shared payslip PDF rendered');
   return {
     buffer,
-    filename: payslipFilename(row.record, run),
+    filename: payslipFilename(row.record as unknown as PayslipRecord, run),
     runId: row.run.id,
   };
 }

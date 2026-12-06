@@ -138,6 +138,7 @@ router.get('/payroll-runs/:id', requireAuth, async (req: Request, res: Response)
       email: payrollRecordsTable.email,
       designation: payrollRecordsTable.designation,
       branch: payrollRecordsTable.branch,
+      joiningDate: payrollRecordsTable.joiningDate,
       basic: payrollRecordsTable.basic,
       da: payrollRecordsTable.da,
       hra: payrollRecordsTable.hra,
@@ -152,6 +153,7 @@ router.get('/payroll-runs/:id', requireAuth, async (req: Request, res: Response)
       otherDeductions: payrollRecordsTable.otherDeductions,
       netSalary: payrollRecordsTable.netSalary,
       additionalComponents: payrollRecordsTable.additionalComponents,
+      payslipCalc: payrollRecordsTable.payslipCalc,
     })
     .from(payrollRecordsTable)
     .where(eq(payrollRecordsTable.payrollRunId, id))

@@ -2,6 +2,8 @@ import { writeAudit } from '../attendance/auditStore';
 import { AbortTransaction, withTransaction, type PoolLike, type Queryable } from '../attendance/db';
 import { extrasTotal, listExtras, type ExtraView } from './extraEarnings';
 import { setCurrentGross } from './salaryHistory';
+import { findAcademicYearForDate } from '../leave/academicYear';
+import { getAcademicYear, previewWorkingDays } from '../leave/calendarStore';
 import { istParts } from '../attendance/time';
 import { EXPECTED_BASE, forDays } from '../attendance/expectedSql';
 import { calculateLine, daysPayableFor, lateLopDays, round2, type CalcSettings, type LineAmounts, type LineInputs } from './payrollCalc';
@@ -198,8 +200,21 @@ async function workingDaysByEmployee(q: Queryable, from: string, to: string): Pr
   return new Map(rows.map(r => [r.employee_id, r.n]));
 }
 
-/** What the school calendar says the month's working days are: the most of any campus. Shown for the Director to confirm. */
+/**
+ * What the academic calendar says the month's working days are, the same figure the Calendar page shows (Monday to Saturday
+ * less holidays, vacations and extra weekly offs, draft holidays included). If no academic year covers the whole month,
+ * fall back to the most working days of any campus's staff. Shown for the Director to confirm.
+ */
 export async function calendarWorkingDays(q: Queryable, month: number, year: number): Promise<number> {
+  const first = await findAcademicYearForDate(q, monthStart(year, month));
+  const last = await findAcademicYearForDate(q, monthEnd(year, month));
+  if (first.yearId !== null && first.yearId === last.yearId) {
+    const academicYear = await getAcademicYear(q, first.yearId);
+    if (academicYear) {
+      const found = (await previewWorkingDays(q, academicYear)).find(m => m.month === `${year}-${String(month).padStart(2, '0')}`);
+      if (found) return found.workingDays;
+    }
+  }
   const working = await workingDaysByEmployee(q, monthStart(year, month), monthEnd(year, month));
   return Math.max(0, ...working.values());
 }

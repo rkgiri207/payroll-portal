@@ -51,6 +51,9 @@ export const payrollRecordsTable = pgTable("payroll_records", {
   // e.g. { "Annual Leave Encashment": "1500.00" }
   additionalComponents: jsonb("additional_components").$type<Record<string, string>>(),
 
+  // Wage-slip figures stored when a run is finalised from the calculator (null for uploaded runs).
+  payslipCalc: jsonb("payslip_calc").$type<Record<string, unknown>>(),
+
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

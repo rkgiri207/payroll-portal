@@ -62,6 +62,8 @@ export interface LineAmounts {
   pt: number; lop: number; otherDeductions: number; net: number;
   /** The wages PF and ESI were worked on (after absence). */
   statWages: number;
+  /** The amounts actually earned this month (after attendance), and the days the person was present. */
+  earnedBasic: number; earnedDa: number; earnedHra: number; earnedOther: number; earnedGross: number; daysPresent: number;
   /** Whether ESI applied to this person this month. */
   esiCovered: boolean;
   warnings: string[];
@@ -138,6 +140,7 @@ export function calculateLine(input: LineInputs, s: CalcSettings): LineAmounts {
   return {
     basic, da, hra, otherEarnings, gross, pfEmployee, pfEmployer, esiEmployee, esiEmployer, pt, lop: round2(lop), otherDeductions, net,
     statWages, esiCovered, warnings,
+    earnedBasic: eBasic, earnedDa: eDa, earnedHra: eHra, earnedOther: eOther, earnedGross: earned, daysPresent,
   };
 }
 

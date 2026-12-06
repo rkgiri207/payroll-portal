@@ -11,6 +11,7 @@
 import React from 'react';
 import { Document, Page, View, Text, Image, StyleSheet, Font } from '@react-pdf/renderer';
 import { amountInWords, formatINRAmount } from '../amountInWords';
+import { WageSlipDocument } from './WageSlipDocument';
 
 // ── Font registration ─────────────────────────────────────────────────────────
 // Noto Sans fonts are served from the app's public directory (with ₹ glyph)
@@ -41,6 +42,17 @@ if ('window' in globalThis) {
 Font.registerHyphenationCallback(word => [word]); // disable hyphenation
 
 // ── Types ─────────────────────────────────────────────────────────────────────
+/** Extra figures stored for runs finalised from the payroll calculator; their presence selects the wage-slip layout. */
+export interface PayslipCalc {
+  monthlyCtc?: number;
+  workingDays: number; daysPayable: number; lopDays: number;
+  rate: { basic: number; da: number; hra: number; other: number; gross: number };
+  earned: { basic: number; da: number; hra: number; other: number; gross: number };
+  statWages: number; allowancesAboveHalf: number; employerPf: number; employerEsi: number; costToCompany: number;
+  pfPct: number; esiPct: number; employerEsiPct: number;
+  bankAccount: string | null; ifsc: string | null;
+}
+
 export interface PayslipRecord {
   id: number;
   employeeCode: string;
@@ -64,6 +76,7 @@ export interface PayslipRecord {
   otherDeductions?: string | null;
   netSalary?: string | null;
   additionalComponents?: Record<string, string> | null;
+  payslipCalc?: PayslipCalc | null;
 }
 
 export interface PayslipRun {
@@ -260,6 +273,7 @@ interface Props {
 }
 
 export function PayslipDocument({ record, run, company }: Props) {
+  if (record.payslipCalc) return <WageSlipDocument record={record} calc={record.payslipCalc} run={run} company={company} />;
   const monthYear = `${MONTH_NAMES[run.payrollMonth - 1]} ${run.payrollYear}`;
   const { earnings, deductions, postNetEarnings } = buildRows(record);
   const maxRows = earnings.length;

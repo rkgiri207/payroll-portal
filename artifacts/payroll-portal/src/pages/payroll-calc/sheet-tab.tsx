@@ -37,6 +37,7 @@ export function SheetTable({ view, canEdit, onEdit, selectable = false, selected
           <TableRow>
             {selectable && <TableHead className="w-10"><span className="sr-only">Choose</span></TableHead>}
             <TableHead className="sticky left-0 z-10 bg-background">Employee</TableHead>
+            <TableHead className="text-right" title="The agreed monthly cost to the school, before absence">Monthly CTC</TableHead>
             <TableHead className="text-right" title="The full-month gross worked from the CTC">Gross</TableHead>
             <TableHead className="text-right">Days paid</TableHead>
             <TableHead className="text-right">Working days</TableHead>
@@ -69,6 +70,7 @@ export function SheetTable({ view, canEdit, onEdit, selectable = false, selected
                   {l.editedFields.length > 0 && <Badge variant="outline" className="ml-1" title={`Corrected: ${editedText(l.editedFields)}`}>Edited</Badge>}
                 </div>
               </TableCell>
+              <TableCell className="text-right tabular-nums">{rupees(l.monthlyGross)}</TableCell>
               <TableCell className="text-right tabular-nums">{rupees(l.gross)}</TableCell>
               <TableCell className="text-right tabular-nums">{daysText(l.daysPayable)}</TableCell>
               <TableCell className="text-right tabular-nums">{l.workingDays}</TableCell>
@@ -94,6 +96,7 @@ export function SheetTable({ view, canEdit, onEdit, selectable = false, selected
           <TableRow>
             {selectable && <TableCell />}
             <TableCell className="sticky left-0 bg-muted font-semibold">Total ({t.people} people)</TableCell>
+            <TableCell className="text-right tabular-nums">{rupees(t.monthlyGross)}</TableCell>
             <TableCell className="text-right tabular-nums">{rupees(t.gross)}</TableCell>
             <TableCell /><TableCell /><TableCell /><TableCell />
             <TableCell className="text-right tabular-nums">{rupees(t.lop)}</TableCell>

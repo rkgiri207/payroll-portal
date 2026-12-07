@@ -1,7 +1,7 @@
 import { Link } from 'wouter';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, Download, Plus, Search, Settings2 } from 'lucide-react';
+import { CalendarClock, Download, Plus, Search, Settings2, UserRound } from 'lucide-react';
 import { downloadCsv, toCsv } from '@/lib/csv';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -133,7 +133,7 @@ export function EmployeesTab({ standalone = false }: { standalone?: boolean } = 
                 <TableRow>
                   {isDirector && <TableHead className="w-10"><span className="sr-only">Choose</span></TableHead>}
                   <TableHead>Employee</TableHead><TableHead>Campus</TableHead><TableHead>Shift</TableHead><TableHead>WhatsApp number</TableHead>
-                  <TableHead>Attendance</TableHead>{payrollKnown && <TableHead>Salary</TableHead>}{payrollKnown && <TableHead>Bank</TableHead>}<TableHead className="w-28" />
+                  <TableHead>Attendance</TableHead>{payrollKnown && <TableHead>Salary</TableHead>}{payrollKnown && <TableHead>Bank</TableHead>}<TableHead className="w-60" />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -160,7 +160,10 @@ export function EmployeesTab({ standalone = false }: { standalone?: boolean } = 
                     {payrollKnown && <TableCell>{e.lastWorkingDay ? <Badge variant="warning" title="Paid up to this day, then switched off">Leaves {e.lastWorkingDay}</Badge> : e.salarySet ? <Badge variant="success">Set</Badge> : <Badge variant="destructive">Missing</Badge>}</TableCell>}
                     {payrollKnown && <TableCell>{e.bankSet ? <Badge variant="success">Added</Badge> : <Badge variant="destructive">Missing</Badge>}</TableCell>}
                     <TableCell>
-                      <Button variant="outline" size="sm" onClick={() => setEditing(e)}><Settings2 className="mr-2 h-4 w-4" />Set up</Button>
+                      <div className="flex justify-end gap-2 whitespace-nowrap">
+                        <Button variant="outline" size="sm" asChild><Link href={`/attendance/employees/${e.id}`} aria-label={`View profile of ${e.employeeName}`}><UserRound className="mr-2 h-4 w-4" />View profile</Link></Button>
+                        <Button variant="outline" size="sm" onClick={() => setEditing(e)}><Settings2 className="mr-2 h-4 w-4" />Set up</Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}

@@ -74,7 +74,7 @@ const ATTENDANCE_NAV: NavEntry[] = [
     items: [
       { href: "/attendance", label: "Today", icon: ClipboardCheck, hint: "Who is in, late or absent" },
       { href: "/attendance/messages", label: "WhatsApp Messages", icon: MessageSquare, hint: "What people sent and our replies" },
-      { href: "/attendance/setup", label: "Setup", icon: Settings, hint: "Campuses, shifts, employees" },
+      { href: "/attendance/setup", label: "Setup", icon: Settings, hint: "Campuses, shifts, alerts" },
     ],
   },
   {

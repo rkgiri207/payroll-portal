@@ -220,7 +220,7 @@ export function QuickActions({ showPayroll, showAttendance }: { showPayroll: boo
   const links = [
     ...(showPayroll ? [{ href: "/payroll-calc", label: "Payroll calculator", icon: Banknote }, { href: "/payroll", label: "Upload payroll", icon: Upload }] : []),
     { href: "/payslips", label: "Payslips", icon: FileText },
-    ...(showAttendance ? [{ href: "/attendance/messages", label: "WhatsApp messages", icon: MessageSquare }, { href: "/attendance/setup", label: "Employees and shifts", icon: Users }, { href: "/leave/requests", label: "Leave requests", icon: ClipboardCheck }] : []),
+    ...(showAttendance ? [{ href: "/attendance/messages", label: "WhatsApp messages", icon: MessageSquare }, { href: "/employees", label: "Employees", icon: Users }, { href: "/leave/requests", label: "Leave requests", icon: ClipboardCheck }] : []),
   ]
   return (
     <Card className="h-full" data-testid="home-quick">

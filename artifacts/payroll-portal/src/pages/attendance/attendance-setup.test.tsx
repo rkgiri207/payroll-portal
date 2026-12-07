@@ -77,7 +77,7 @@ const employees: EmployeeRow[] = [
 function render(node: React.ReactElement, preload: (client: QueryClient) => void = () => {}): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   preload(client);
-  return renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  return renderToStaticMarkup(<Router ssrPath="/"><QueryClientProvider client={client}>{node}</QueryClientProvider></Router>);
 }
 
 // ── Checklist ─────────────────────────────────────────────────────────────────
@@ -118,7 +118,8 @@ test('the setup page shows the title, test-mode banner, checklist and tabs', () 
   assert.match(html, /Attendance Setup/);
   assert.match(html, /WhatsApp is in test mode/);
   assert.match(html, /Setup progress: 1 of 4 done/);
-  for (const tab of ['Campuses', 'Shifts', 'Employees', 'Settings']) assert.match(html, new RegExp(`>${tab}<`));
+  for (const tab of ['Campuses', 'Shifts', 'Settings']) assert.match(html, new RegExp(`>${tab}<`));
+  assert.ok(!/role="tab"[^>]*>Employees</.test(html), 'employees are managed on their own page, not in a setup tab');
   assert.match(html, /Main Campus/);
 });
 

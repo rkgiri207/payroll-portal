@@ -3,7 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { cn } from '@/lib/utils';
 import type { ChecklistItem, SetupTab } from './api';
 
-/** "What is still missing": each item jumps to the tab where it is fixed. */
+/** "What is still missing": each item jumps to the tab or page where it is fixed. */
 export function SetupChecklist(props: {
   items: ChecklistItem[];
   onOpenTab(tab: Exclude<SetupTab, 'system'>): void;
@@ -21,7 +21,7 @@ export function SetupChecklist(props: {
         <CardDescription>
           {done === items.length
             ? 'Attendance is ready to use.'
-            : 'Work through the items below. Click an item to open the right tab.'}
+            : 'Work through the items below. Click an item to open the right place.'}
         </CardDescription>
         <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted" role="progressbar"
           aria-valuenow={done} aria-valuemin={0} aria-valuemax={items.length}>

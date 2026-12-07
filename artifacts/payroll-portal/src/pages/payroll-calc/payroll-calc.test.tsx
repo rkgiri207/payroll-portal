@@ -7,6 +7,7 @@ import { calcKeys, type CalcSettings, type DraftLine, type DraftView } from './a
 import { daysText, editedText, editFormOf, fromForm, monthLabel, patchFromForm, previousMonth, rupees, toForm, yearChoices } from './helpers';
 import PayrollCalcPage from './index';
 import { SheetTable } from './sheet-tab';
+import { WarningsSection } from './warnings-section';
 
 (globalThis as { React?: typeof React }).React = React;
 
@@ -298,4 +299,23 @@ test('the totals row deducts only what comes off the employee', () => {
   const html = renderToStaticMarkup(<SheetTable view={v} canEdit onEdit={() => {}} />);
   const expected = Math.round((t.lop + t.pfEmployee + t.esiEmployee + t.pt + t.otherDeductions) * 100) / 100;
   assert.ok(html.includes(`Total deductions ${expected.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`), 'employer PF and ESI are not in the deductions');
+});
+
+test('the warnings are listed below the sheet, grouped by kind', () => {
+  const lines = [
+    line({ warnings: ['2 absent days counted as LOP', 'No campus or attendance set-up: working days are an assumption'], absentDays: 2, absentDates: ['2026-11-03', '2026-11-04'] }),
+    line({ id: 2, employeeCode: 'S2', employeeName: 'Bala', warnings: ['Left this month: 8 days payable'] }),
+    line({ id: 3, employeeCode: 'S3', employeeName: 'Chitra', warnings: ['LOP days are more than the 22 working days; capped'] }),
+    line({ id: 4, employeeCode: 'S4', employeeName: 'Devi', warnings: [] }),
+  ];
+  const html = renderToStaticMarkup(<WarningsSection lines={lines} onOpen={() => {}} />);
+  for (const title of ['Absent days counted as loss of pay', 'No campus or attendance set-up', 'Joined or left this month', 'Other notes']) assert.ok(html.includes(title), title);
+  assert.ok(!html.includes('Net pay is negative or'), 'an empty group is left out');
+  assert.ok(html.includes('3 people') && !html.includes('Devi'));
+  assert.ok(html.includes('2 days') && html.includes('>Left<') && html.includes('LOP days are more than'));
+  assert.ok(html.includes('aria-label="Open Asha"'));
+  assert.ok(!renderToStaticMarkup(<WarningsSection lines={lines} />).includes('aria-label="Open '), 'no Open once finalised');
+  assert.equal(renderToStaticMarkup(<WarningsSection lines={[line({ warnings: [] })]} />), '');
+  const many = Array.from({ length: 7 }, (_, i) => line({ id: i + 1, warnings: ['Days payable is 0'] }));
+  assert.ok(renderToStaticMarkup(<WarningsSection lines={many} />).includes('Show all 7'));
 });

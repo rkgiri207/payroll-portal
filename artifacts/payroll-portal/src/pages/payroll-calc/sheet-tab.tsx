@@ -17,6 +17,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Link } from 'wouter';
 import { bankKeys, calcDownload, calcGet, calcKeys, calcPatch, calcPost, errorText, type CbxCheck, type DraftLine, type DraftListItem, type DraftView, type FinaliseCheck } from './api';
 import { SheetProgress } from './sheet-progress';
+import { WarningsSection } from './warnings-section';
 import { AddEarningDialog } from './add-earning-dialog';
 import { EmployeePanelDialog } from './employee-panel';
 import { WorkingDaysDialog } from './working-days-dialog';
@@ -392,6 +393,8 @@ export function SheetTab({ role }: { role: 'DIRECTOR' | 'ADMIN' }) {
                 : <SheetTable view={view.data} canEdit={isOpen} onEdit={setEditing} selectable={isDirector && isOpen} selected={selected} onToggle={toggle} />}
             </CardContent>
           </Card>
+
+          <WarningsSection key={view.data.draft.id} lines={view.data.lines} onOpen={isOpen ? setEditing : undefined} />
 
           {isDirector && <CbxCard draftId={view.data.draft.id} isDraft={isOpen} />}
 

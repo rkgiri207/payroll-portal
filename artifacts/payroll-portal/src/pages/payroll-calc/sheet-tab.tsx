@@ -130,11 +130,28 @@ export function FinaliseSummary({ check: c }: { check: FinaliseCheck }) {
   );
 }
 
+/** The reminder shown before finalising. The button stays off until the box is ticked. */
+export function FinaliseReview({ checked, onChange }: { checked: boolean; onChange(on: boolean): void }) {
+  return (
+    <div className="space-y-3 text-sm" data-testid="finalise-review">
+      <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3">
+        <p className="flex items-center gap-2 font-semibold text-amber-600"><TriangleAlert className="h-4 w-4" />Please review before finalising</p>
+        <p className="mt-1">Kindly verify all leave, loss of pay (LOP), permissions, and any additions or modifications for this month. Changes cannot be made after the payroll is finalised.</p>
+      </div>
+      <div className="flex items-center gap-2">
+        <Checkbox id="finalise-reviewed" checked={checked} onCheckedChange={v => onChange(v === true)} />
+        <Label htmlFor="finalise-reviewed">I have checked these details.</Label>
+      </div>
+    </div>
+  );
+}
+
 /** Confirm turning this draft into the month's payroll run. The checks are shown first, and nothing happens until the Director confirms. */
 export function FinaliseDialog({ draftId, label, onClose, onDone }: { draftId: number; label: string; onClose(): void; onDone(runId: number): void }) {
   const { toast } = useToast();
   const check = useQuery({ queryKey: ['payroll-calc', 'finalise-check', draftId], retry: false, staleTime: 0, queryFn: () => calcGet<FinaliseCheck>(`/drafts/${draftId}/finalise/check`) });
   const [error, setError] = useState<string | null>(null);
+  const [reviewed, setReviewed] = useState(false);
   const finalise = useMutation({
     mutationFn: () => calcPost<{ runId: number; people: number; totalNet: string }>(`/drafts/${draftId}/finalise`, { confirm: true }),
     onSuccess: r => { toast({ title: `${label} payroll finalised`, description: `${r.people} people. The payroll run is ready for payslips.` }); onDone(r.runId); },
@@ -155,10 +172,11 @@ export function FinaliseDialog({ draftId, label, onClose, onDone }: { draftId: n
         {check.isLoading && <Skeleton className="h-20 w-full" />}
         {check.isError && <Alert variant="destructive"><AlertDescription>{errorText(check.error)}</AlertDescription></Alert>}
         {c && <FinaliseSummary check={c} />}
+        {c?.canFinalise && <FinaliseReview checked={reviewed} onChange={setReviewed} />}
         {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={finalise.isPending}>Cancel</Button>
-          <Button type="button" onClick={() => { setError(null); finalise.mutate(); }} disabled={!c?.canFinalise || finalise.isPending} data-testid="confirm-finalise">
+          <Button type="button" onClick={() => { setError(null); finalise.mutate(); }} disabled={!c?.canFinalise || !reviewed || finalise.isPending} data-testid="confirm-finalise">
             {finalise.isPending ? 'Finalising…' : 'Finalise payroll'}
           </Button>
         </DialogFooter>

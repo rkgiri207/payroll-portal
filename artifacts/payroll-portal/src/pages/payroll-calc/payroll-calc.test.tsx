@@ -188,7 +188,7 @@ test('the bank file card says who is in the file and who is left out and why', (
 
 // ── Excel download and Finalise ────────────────────────────────────────────────
 import { Router } from 'wouter';
-import { FinaliseSummary, SheetTab } from './sheet-tab';
+import { FinaliseReview, FinaliseSummary, SheetTab } from './sheet-tab';
 import type { FinaliseCheck } from './api';
 
 function sheetFor(role: 'DIRECTOR' | 'ADMIN', status: 'DRAFT' | 'FINALISED', runId: number | null = null) {
@@ -318,4 +318,11 @@ test('the warnings are listed below the sheet, grouped by kind', () => {
   assert.equal(renderToStaticMarkup(<WarningsSection lines={[line({ warnings: [] })]} />), '');
   const many = Array.from({ length: 7 }, (_, i) => line({ id: i + 1, warnings: ['Days payable is 0'] }));
   assert.ok(renderToStaticMarkup(<WarningsSection lines={many} />).includes('Show all 7'));
+});
+
+test('finalising asks for the details to be checked first', () => {
+  const html = renderToStaticMarkup(<FinaliseReview checked={false} onChange={() => {}} />);
+  assert.ok(html.includes('Please review before finalising'));
+  assert.ok(html.includes('leave, loss of pay (LOP), permissions'));
+  assert.ok(html.includes('I have checked these details.') && html.includes('aria-checked="false"'));
 });

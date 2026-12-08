@@ -21,6 +21,7 @@ import DashboardPage from '@/pages/dashboard';
 // attendance users never download the payslip PDF code (and the other way round). Nothing about a page changes.
 const SettingsPage = lazy(() => import('@/pages/settings'));
 const UsersPage = lazy(() => import('@/pages/users/index'));
+const BackupsPage = lazy(() => import('@/pages/backups/index'));
 const PayrollWizardPage = lazy(() => import('@/pages/payroll/index'));
 const PayrollHistoryPage = lazy(() => import('@/pages/payroll/history'));
 const PayrollRunDetailPage = lazy(() => import('@/pages/payroll/run-detail'));
@@ -78,6 +79,7 @@ function Router() {
             <Route path="/" component={DashboardPage} />
             <Route path="/settings" component={SettingsPage} />
             <Route path="/users" component={UsersPage} />
+            <Route path="/backups" component={BackupsPage} />
             <Route path="/payroll" component={PayrollWizardPage} />
             <Route path="/payroll/history" component={PayrollHistoryPage} />
             <Route path="/payroll/runs/:id" component={PayrollRunDetailPage} />

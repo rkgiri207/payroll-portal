@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PageHeader } from "@/components/page-header"
+import { BackupWarning } from "@/pages/backups/backup-warning"
 import { unseenFailures, useFailuresSeenAt } from "@/lib/seen"
 import { cn, formatDate } from "@/lib/utils"
 import { adminGet, todayIst, type Dashboard, type UnmarkedEmployee } from "@/pages/attendance/api"
@@ -285,6 +286,7 @@ export default function DashboardPage() {
           </div>
         } />
       {declaring && <DeclareDayDialog onClose={() => setDeclaring(false)} />}
+      <BackupWarning />
 
       {attendance.data?.role === "DIRECTOR" && serviceEndsThisMonth(todayIst()) && (
         <div className="rounded-lg border border-amber-500/45 bg-amber-500/10 p-4 text-sm" role="status" data-testid="service-end-notice">

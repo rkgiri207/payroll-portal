@@ -2,6 +2,7 @@ import { useEffect, ReactNode } from "react"
 import { Link, useLocation } from "wouter"
 import { 
   Building2,
+  DatabaseBackup,
   Banknote,
   Calculator,
   CalendarDays,
@@ -297,6 +298,14 @@ export function LayoutShell({ children }: { children: ReactNode }) {
                     <Link href="/users" className="cursor-pointer" data-testid="nav-item-users">
                       <UserCog className="h-4 w-4" />
                       Users &amp; access
+                    </Link>
+                  </DropdownMenuItem>
+                )}
+                {access.data?.canManageUsers && (
+                  <DropdownMenuItem asChild>
+                    <Link href="/backups" className="cursor-pointer" data-testid="nav-item-backups">
+                      <DatabaseBackup className="h-4 w-4" />
+                      Backups
                     </Link>
                   </DropdownMenuItem>
                 )}

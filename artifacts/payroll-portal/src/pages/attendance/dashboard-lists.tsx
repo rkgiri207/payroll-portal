@@ -121,7 +121,7 @@ export function UnmarkedList({ date = null, canCorrect = false }: { date?: strin
               <TableRow key={r.employeeId} data-testid="unmarked-row">
                 <TableCell><EmployeeLink id={r.employeeId} name={r.employeeName} code={r.employeeCode} /></TableCell>
                 <TableCell>{r.campusName}</TableCell>
-                {canCorrect && <TableCell className="text-right"><Button size="sm" variant="outline" data-testid="unmarked-add" onClick={() => setAdding(r)}>Add check-in</Button></TableCell>}
+                {canCorrect && <TableCell className="text-right"><Button size="sm" variant="outline" data-testid="unmarked-add" onClick={() => setAdding(r)}>Add missed check-in</Button></TableCell>}
               </TableRow>
             ))}
           </TableBody>
@@ -139,8 +139,8 @@ function ExceptionDialog({ exception, onClose }: { exception: ExceptionRow; onCl
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const act = useMutation({
-    mutationFn: (status: 'REVIEWED' | 'RESOLVED') => adminPatch(`/exceptions/${exception.id}`, { status, note }),
-    onSuccess: () => { refresh(keys.exceptions, keys.dashboard); toast({ title: 'Exception updated' }); onClose(); },
+    mutationFn: () => adminPatch(`/exceptions/${exception.id}`, { status: 'RESOLVED', note }),
+    onSuccess: () => { refresh(keys.exceptions, keys.dashboard); toast({ title: 'Exception dismissed' }); onClose(); },
     onError: e => setError(errorText(e)),
   });
   return (
@@ -157,8 +157,8 @@ function ExceptionDialog({ exception, onClose }: { exception: ExceptionRow; onCl
         </div>
         {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
         <DialogFooter className="gap-2 sm:gap-0">
-          <Button variant="outline" onClick={() => act.mutate('REVIEWED')} disabled={act.isPending}>Mark reviewed</Button>
-          <Button onClick={() => act.mutate('RESOLVED')} disabled={act.isPending}>Mark resolved</Button>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button onClick={() => act.mutate()} disabled={act.isPending}>{act.isPending ? 'Dismissing…' : 'Dismiss alert (no change to pay)'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -183,7 +183,7 @@ export function ExceptionsList({ canCorrect = false }: { canCorrect?: boolean } 
       <div className="overflow-x-auto">
         <Table>
           <TableHeader>
-            <TableRow><TableHead>Employee</TableHead><TableHead>Issue</TableHead><TableHead>Day</TableHead><TableHead>Campus</TableHead><TableHead className="w-44" /></TableRow>
+            <TableRow><TableHead>Employee</TableHead><TableHead>Issue</TableHead><TableHead>Day</TableHead><TableHead>Campus</TableHead><TableHead className="w-64" /></TableRow>
           </TableHeader>
           <TableBody>
             {rows.map(x => (
@@ -196,8 +196,8 @@ export function ExceptionsList({ canCorrect = false }: { canCorrect?: boolean } 
                 <TableCell className="whitespace-nowrap">{formatDay(x.workDate)}</TableCell>
                 <TableCell>{x.campusName ?? '—'}</TableCell>
                 <TableCell className="space-x-1 whitespace-nowrap">
-                  {canCorrect && x.kind === 'MISSING_OUT' && <Button size="sm" variant="outline" data-testid="exception-add-out" onClick={() => setAdding(x)}>Add check-out</Button>}
-                  {!viewOnly && <Button size="sm" variant="outline" onClick={() => setSelected(x)}>Review</Button>}
+                  {canCorrect && x.kind === 'MISSING_OUT' && <Button size="sm" variant="outline" data-testid="exception-add-out" onClick={() => setAdding(x)}>Add missed check-out</Button>}
+                  {!viewOnly && <Button size="sm" variant="outline" onClick={() => setSelected(x)}>Dismiss alert (no change to pay)</Button>}
                 </TableCell>
               </TableRow>
             ))}
@@ -225,9 +225,9 @@ function RejectDialog({ event, onClose }: { event: FeedEvent; onClose(): void })
     <Dialog open onOpenChange={o => { if (!o) onClose(); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Reject this record?</DialogTitle>
+          <DialogTitle>Reject this entry?</DialogTitle>
           <DialogDescription>
-            {event.employeeName} · {event.eventType} at {formatTime(event.serverTs)}. The record is kept and marked rejected; it is not deleted.
+            {event.employeeName} · {event.eventType} at {formatTime(event.serverTs)}. The record is kept and marked rejected.{event.eventType === 'IN' ? ' The day then counts as not checked in, which can mean loss of pay.' : ''}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
@@ -237,7 +237,7 @@ function RejectDialog({ event, onClose }: { event: FeedEvent; onClose(): void })
         {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button variant="destructive" onClick={() => reject.mutate()} disabled={reject.isPending || !note.trim()}>Reject</Button>
+          <Button variant="destructive" onClick={() => reject.mutate()} disabled={reject.isPending || !note.trim()}>Reject entry</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -285,10 +285,10 @@ export function PendingList() {
                 <TableCell><Badge variant={e.eventType === 'IN' ? 'default' : 'secondary'} className="mr-2">{e.eventType}</Badge><ToneBadge label={describeEvent(e)} /></TableCell>
                 <TableCell><ToneBadge label={describeGps(e)} /></TableCell>
                 <TableCell>
-                  {viewOnly ? null : <div className="flex items-center gap-1">
+                  {viewOnly ? null : <div className="flex flex-wrap items-center gap-1">
                     {e.hasSelfie && <Button variant="ghost" size="icon" aria-label={`View selfie of ${e.employeeName}`} onClick={() => setViewing(e)}><Camera className="h-4 w-4" /></Button>}
-                    <Button size="sm" variant="outline" onClick={() => approve.mutate(e.id)} disabled={approve.isPending}><Check className="mr-1 h-4 w-4" />Approve</Button>
-                    <Button size="sm" variant="outline" onClick={() => setRejecting(e)}><X className="mr-1 h-4 w-4" />Reject</Button>
+                    <Button size="sm" variant="outline" onClick={() => approve.mutate(e.id)} disabled={approve.isPending}><Check className="mr-1 h-4 w-4" />{e.punctuality === 'LATE' ? 'Accept entry (late mark stays)' : 'Accept entry'}</Button>
+                    <Button size="sm" variant="outline" onClick={() => setRejecting(e)}><X className="mr-1 h-4 w-4" />{e.eventType === 'IN' ? 'Reject entry (counts as not checked in)' : 'Reject entry'}</Button>
                   </div>}
                 </TableCell>
               </TableRow>

@@ -1,3 +1,4 @@
+import { stillNeedsALook } from './exceptionStore';
 import type { Queryable } from './db';
 import { EXPECTED_BASE, EXPECTED_FILTER, ON_FULL_LEAVE } from './expectedSql';
 
@@ -50,7 +51,7 @@ export async function getDaySummary(q: Queryable, workDate: string, weekday: num
             (select count(*) from expected x
               where not exists (select 1 from ins i where i.employee_id = x.employee_id))::int as unmarked,
             (select count(*) from on_leave)::int as on_leave,
-            (select count(*) from attendance_exceptions where status = 'OPEN')::int as open_exceptions`,
+            (select count(*) from attendance_exceptions x where x.status = 'OPEN' and ${stillNeedsALook('x')})::int as open_exceptions`,
     [workDate, weekday],
   );
   const r = rows[0];

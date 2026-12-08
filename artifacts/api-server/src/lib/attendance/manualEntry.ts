@@ -2,10 +2,12 @@ import { addDays, weekdayOf } from '../leave/calendar';
 import { findAcademicYearForDate, isOutsideAcademicYear } from '../leave/academicYear';
 import { writeAudit } from './auditStore';
 import { getShifts } from './campusData';
-import { withTransaction, type PoolLike } from './db';
+import { withTransaction, type PoolLike, type Queryable } from './db';
 import { isValidDate } from './adminValidation';
 import { loadSettings } from './settings';
-import { evaluatePunctuality, pickShift } from './shift';
+import { pickShift } from './shift';
+import { judgeWithPermission } from './permissionLate';
+import { getDayStatus } from '../leave/dayStatus';
 import { istParts, timeToMinutes } from './time';
 
 /**
@@ -16,7 +18,8 @@ import { istParts, timeToMinutes } from './time';
  *
  * Rules
  *  - Only a past or present day, at most MAX_BACK_DAYS back, and never a time still to come.
- *  - One check-in and one check-out per employee per day. To replace one, cancel it first.
+ *  - One check-in and one check-out per employee per day. A wrong time is corrected in one step: the old record is
+ *    cancelled and the right one entered together.
  *  - A check-out needs a check-in the same day and must be after it.
  *  - Late or on time is worked out from the shift, exactly as for a normal check-in.
  *  - A manual record is approved at once (the Director entered it) and carries the reason.
@@ -43,6 +46,18 @@ export function validateManualEntry(body: unknown): Result<ManualEntryInput> {
     if (!Number.isInteger(campusId) || campusId < 1) return { ok: false, error: 'Invalid campus' };
   }
   return { ok: true, value: { date: b.date, type: b.type, time: b.time, campusId, reason } };
+}
+
+/** Late or on time for a record the Director enters, judged as a normal check-in would be. */
+async function judge(q: Queryable, e: { campusId: number; employeeId: number; date: string; type: 'IN' | 'OUT'; time: string }) {
+  const none = { shift: null, punctuality: 'NOT_APPLICABLE' as const, lateMinutes: null };
+  if (e.type !== 'IN') return none;
+  const day = await getDayStatus(q, e.campusId, e.date);
+  if (day.holiday !== null) return none;
+  const shifts = await getShifts(q, e.campusId, e.employeeId, e.date);
+  let shift = pickShift(shifts, e.date, weekdayOf(e.date));
+  if (!shift && day.specialWorking) shift = [1, 2, 3, 4, 5, 6].map(weekday => pickShift(shifts, e.date, weekday)).find(Boolean) ?? null;
+  return { shift, ...(await judgeWithPermission(q, e.employeeId, e.date, shift, timeToMinutes(e.time))) };
 }
 
 export type ManualOutcome =
@@ -104,15 +119,7 @@ export async function addManualEntry(
     }
 
     // On time or late, from the shift, the same way a normal check-in is judged.
-    let shift = null;
-    let punctuality: 'ON_TIME' | 'LATE' | 'NO_SHIFT' | 'NOT_APPLICABLE' = 'NOT_APPLICABLE';
-    let lateMinutes: number | null = null;
-    if (input.type === 'IN') {
-      shift = pickShift(await getShifts(q, campusId, input.employeeId, input.date), input.date, weekdayOf(input.date));
-      const verdict = evaluatePunctuality(shift, timeToMinutes(input.time));
-      punctuality = verdict.punctuality;
-      lateMinutes = verdict.lateMinutes;
-    }
+    const { shift, punctuality, lateMinutes } = await judge(q, { campusId, employeeId: input.employeeId, date: input.date, type: input.type, time: input.time });
 
     const serverTs = new Date(`${input.date}T${input.time}:00+05:30`);
     const inserted = await q.query<{ id: string }>(
@@ -197,6 +204,81 @@ export async function cancelEvent(
     });
     return { ok: true };
   });
+}
+
+export type CorrectOutcome =
+  | { ok: true; punctuality: string; lateMinutes: number | null; previous: { time: string; punctuality: string; lateMinutes: number | null }; saved: boolean }
+  | { ok: false; code: 'NOT_FOUND' | 'DATE' | 'TIME' | 'BEFORE_IN'; message: string };
+
+/**
+ * Replace the time of a record: the old one is kept as cancelled and a record by the Director takes its place.
+ * With preview, only says what would happen.
+ */
+export async function correctEventTime(
+  pool: PoolLike, input: { eventId: string; time: string; reason: string; userId: number; now: Date; preview: boolean },
+): Promise<CorrectOutcome> {
+  const ist = istParts(input.now);
+  return withTransaction<CorrectOutcome>(pool, async q => {
+    const found = await q.query<{ employee_id: number; campus_id: number; event_type: 'IN' | 'OUT'; work_date: string; t: string; punctuality: string; late_minutes: number | null; outside_academic_year: boolean; is_valid: boolean }>(
+      `select employee_id, campus_id, event_type, to_char(work_date, 'YYYY-MM-DD') as work_date,
+              to_char(server_ts at time zone 'Asia/Kolkata', 'HH24:MI') as t, punctuality, late_minutes, outside_academic_year, is_valid
+         from attendance_events where id = $1 for update`,
+      [input.eventId],
+    );
+    const e = found.rows[0];
+    if (!e || !e.is_valid) return { ok: false, code: 'NOT_FOUND', message: 'That record was not found, or it is already cancelled.' };
+    if (e.work_date < addDays(ist.workDate, -MAX_BACK_DAYS)) return { ok: false, code: 'DATE', message: `Attendance can be corrected for the last ${MAX_BACK_DAYS} days only.` };
+    if (e.work_date === ist.workDate && timeToMinutes(input.time) > ist.minuteOfDay) return { ok: false, code: 'TIME', message: 'That time has not come yet today.' };
+    if (input.time === e.t) return { ok: false, code: 'TIME', message: 'That is the time already recorded.' };
+
+    const other = await q.query<{ t: string }>(
+      `select to_char(server_ts at time zone 'Asia/Kolkata', 'HH24:MI') as t from attendance_events
+        where employee_id = $1 and work_date = $2::date and event_type = $3 and is_valid`,
+      [e.employee_id, e.work_date, e.event_type === 'IN' ? 'OUT' : 'IN'],
+    );
+    const otherTime = other.rows[0]?.t;
+    if (otherTime && (e.event_type === 'IN' ? timeToMinutes(input.time) >= timeToMinutes(otherTime) : timeToMinutes(input.time) <= timeToMinutes(otherTime))) {
+      return { ok: false, code: 'BEFORE_IN', message: e.event_type === 'IN' ? `The check-in must be before the check-out (${otherTime}).` : `The check-out must be after the check-in (${otherTime}).` };
+    }
+
+    const verdict = await judge(q, { campusId: e.campus_id, employeeId: e.employee_id, date: e.work_date, type: e.event_type, time: input.time });
+    const previous = { time: e.t, punctuality: e.punctuality, lateMinutes: e.late_minutes };
+    const result = { ok: true as const, punctuality: verdict.punctuality, lateMinutes: verdict.lateMinutes, previous };
+    if (input.preview) return { ...result, saved: false };
+
+    await q.query('update attendance_events set is_valid = false where id = $1', [input.eventId]);
+    const inserted = await q.query<{ id: string }>(
+      `insert into attendance_events
+         (employee_id, campus_id, event_type, work_date, punctuality, late_minutes, shift_login_time, shift_logout_time, shift_grace_minutes,
+          gps_result, source, server_ts, outside_academic_year, review_status, reviewed_by, reviewed_at, review_note, manual_reason, recorded_by)
+       values ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, 'MANUAL', 'MANUAL', $10, $11, 'APPROVED', $12, now(), $13, $13, $12)
+       returning id`,
+      [e.employee_id, e.campus_id, e.event_type, e.work_date, verdict.punctuality, verdict.lateMinutes, verdict.shift?.loginTime ?? null, verdict.shift?.logoutTime ?? null,
+        verdict.shift?.graceMinutes ?? null, new Date(`${e.work_date}T${input.time}:00+05:30`), e.outside_academic_year, input.userId, input.reason],
+    );
+    await q.query(
+      `insert into attendance_adjustments (employee_id, work_date, event_id, field, old_value, new_value, reason, adjusted_by)
+       values ($1, $2::date, $3, $4, $5::jsonb, $6::jsonb, $7, $8)`,
+      [e.employee_id, e.work_date, inserted.rows[0].id, e.event_type === 'IN' ? 'IN_TIME' : 'OUT_TIME',
+        JSON.stringify({ eventId: input.eventId, ...previous }), JSON.stringify({ time: input.time, punctuality: verdict.punctuality, lateMinutes: verdict.lateMinutes }), input.reason, input.userId],
+    );
+    await writeAudit(q, {
+      actorType: 'USER', actorUserId: input.userId, action: 'ATTENDANCE_TIME_CORRECTED', entityType: 'attendance_event', entityId: inserted.rows[0].id,
+      oldValue: { eventId: input.eventId, ...previous }, newValue: { time: input.time, punctuality: verdict.punctuality }, reason: input.reason,
+    });
+    return { ...result, saved: true };
+  });
+}
+
+/** A preview needs only the time; saving also needs a reason. */
+export function validateCorrection(body: unknown): Result<{ time: string; reason: string; preview: boolean }> {
+  const b = (body ?? {}) as { time?: unknown; reason?: unknown; preview?: unknown };
+  if (typeof b.time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time)) return { ok: false, error: 'Enter the time as hours and minutes' };
+  const preview = b.preview === true;
+  const reason = typeof b.reason === 'string' ? b.reason.trim() : '';
+  if (!preview && reason.length < 5) return { ok: false, error: 'Give a reason (at least a few words): it is kept in the record' };
+  if (reason.length > 300) return { ok: false, error: 'Keep the reason under 300 characters' };
+  return { ok: true, value: { time: b.time, reason, preview } };
 }
 
 export function validateCancel(body: unknown): Result<{ reason: string }> {

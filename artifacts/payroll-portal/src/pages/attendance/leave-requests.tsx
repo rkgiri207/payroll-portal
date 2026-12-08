@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAcademicYears } from './leave-api';
-import { DecisionDialog, EntryDialog, type DecisionMode } from './leave-request-dialogs';
+import { DecisionDialog, EntryDialog, convertLabel, RecalculateDialog, type DecisionMode } from './leave-request-dialogs';
 import { useLeaveRequests, type LeaveRequest, type LeaveStatus } from './leave-requests-api';
 import { canCancel, decisionLine, isAutoRejected, requestCost, requestDates, STATUS_SHORT, waitingDays } from './request-helpers';
 import { PermissionRequestsPanel } from './permission-requests-panel';
@@ -25,7 +25,7 @@ function defaultYearId(years: { id: number; startDate: string; endDate: string }
   return (years.find(y => y.startDate <= today && today <= y.endDate) ?? years[0])?.id ?? null;
 }
 
-function RequestCard({ r, isDirector, onAct }: { r: LeaveRequest; isDirector: boolean; onAct(mode: DecisionMode): void }) {
+function RequestCard({ r, isDirector, onAct }: { r: LeaveRequest; isDirector: boolean; onAct(mode: DecisionMode | 'recalculate'): void }) {
   const wait = r.status === 'PENDING' ? waitingDays(r.submittedAt) : 0;
   const line = decisionLine(r);
   return (
@@ -43,14 +43,23 @@ function RequestCard({ r, isDirector, onAct }: { r: LeaveRequest; isDirector: bo
             <Badge variant={r.status === 'APPROVED' ? 'success' : r.status === 'PENDING' ? 'warning' : r.status === 'REJECTED' ? 'destructive' : 'outline'}>{STATUS_SHORT[r.status]}</Badge>
           </div>
         </div>
-        <p className="text-sm"><span className="text-muted-foreground">Cost:</span> {requestCost(r)} <span className="text-muted-foreground">· {r.academicYearLabel}</span></p>
+        {r.status === 'PENDING' && r.ifApproved?.ok ? (
+          <div className="text-sm">
+            <p><span className="text-muted-foreground">Cost if approved now:</span> {requestCost({ ...r, ...r.ifApproved })} <span className="text-muted-foreground">· {r.academicYearLabel}</span></p>
+            {r.ifApproved.paidDays !== r.paidDays && <p className="text-xs text-muted-foreground">{`When applied: ${requestCost(r)}`}</p>}
+          </div>
+        ) : (
+          <p className="text-sm"><span className="text-muted-foreground">Cost:</span> {requestCost(r)} <span className="text-muted-foreground">· {r.academicYearLabel}</span></p>
+        )}
+        {r.status === 'PENDING' && r.ifApproved && !r.ifApproved.ok && <p className="text-sm text-destructive">{r.ifApproved.message}</p>}
+        {r.recalculation && !r.recalculation.possible && <p className="text-xs text-muted-foreground">{`Cannot be changed to paid leave: ${r.recalculation.why}.`}</p>}
         <p className="text-sm"><span className="text-muted-foreground">Reason:</span> {r.reason}</p>
         {line && <p className="text-sm text-muted-foreground">{line}</p>}
         {r.status === 'PENDING' && wait > 0 && (
           <p className="flex items-center gap-1 text-xs text-muted-foreground"><Clock className="h-3 w-3" />Waiting {wait} day{wait === 1 ? '' : 's'}</p>
         )}
        </div>
-        {(r.status === 'PENDING' || canCancel(r)) && (
+        {(r.status === 'PENDING' || canCancel(r) || r.recalculation?.possible) && (
           <div className="flex flex-wrap items-center gap-2 sm:max-w-[260px] sm:shrink-0 sm:justify-end">
             {r.status === 'PENDING' && (
               <>
@@ -58,6 +67,7 @@ function RequestCard({ r, isDirector, onAct }: { r: LeaveRequest; isDirector: bo
                 <Button size="sm" variant="outline" disabled={!isDirector} onClick={() => onAct('reject')}><X className="mr-1.5 h-4 w-4" />Do not approve</Button>
               </>
             )}
+            {isDirector && r.recalculation?.possible && <Button size="sm" variant="outline" data-testid="recalculate-leave" onClick={() => onAct('recalculate')}>{convertLabel(r.recalculation.extraDays)}</Button>}
             {canCancel(r) && <Button size="sm" variant="ghost" onClick={() => onAct('cancel')}>Cancel leave</Button>}
             {r.status === 'PENDING' && !isDirector && <span className="text-xs text-muted-foreground">Only the Director can approve or reject.</span>}
           </div>
@@ -72,7 +82,7 @@ export default function LeaveRequestsPage() {
   const years = useAcademicYears();
   const [tab, setTab] = useState<Tab>('PENDING');
   const [yearId, setYearId] = useState<number | null | 'init'>('init');
-  const [acting, setActing] = useState<{ request: LeaveRequest; mode: DecisionMode } | null>(null);
+  const [acting, setActing] = useState<{ request: LeaveRequest; mode: DecisionMode | 'recalculate' } | null>(null);
   const [entering, setEntering] = useState(false);
   const [kind, setKind] = useState<'LEAVE' | 'PERMISSION'>('LEAVE');
 
@@ -132,7 +142,8 @@ export default function LeaveRequestsPage() {
         </div>
       ))}
 
-      {acting && <DecisionDialog key={`${acting.request.id}:${acting.mode}`} request={acting.request} mode={acting.mode} onClose={() => setActing(null)} />}
+      {acting?.mode === 'recalculate' && <RecalculateDialog key={acting.request.id} request={acting.request} onClose={() => setActing(null)} />}
+      {acting && acting.mode !== 'recalculate' && <DecisionDialog key={`${acting.request.id}:${acting.mode}`} request={acting.request} mode={acting.mode} onClose={() => setActing(null)} />}
       {entering && <EntryDialog onClose={() => setEntering(false)} />}
       </>)}
     </div>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -76,8 +76,69 @@ export function ManualEntryDialog(props: {
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button onClick={() => { setError(null); save.mutate(); }} disabled={save.isPending || reason.trim().length < 5 || !date || !time}>
-            {save.isPending ? 'Saving…' : type === 'IN' ? 'Add check-in' : 'Add check-out'}
+            {save.isPending ? 'Saving…' : type === 'IN' ? 'Add missed check-in' : 'Add missed check-out'}
           </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export interface Correction { punctuality: string; lateMinutes: number | null }
+
+/** What saving the new time would do, in words. */
+export function correctionSummary(next: Correction, wasLate: boolean): string {
+  if (next.punctuality === 'LATE') return `After saving: late by ${next.lateMinutes} min.`;
+  if (next.punctuality === 'ON_TIME') return wasLate ? 'After saving: on time. The late mark is removed.' : 'After saving: on time.';
+  if (next.punctuality === 'NO_SHIFT') return 'After saving: no shift is set for this day, so lateness is not judged.';
+  return 'After saving: no late mark applies.';
+}
+
+/** Correct the time of a check-in or check-out in one step. The old record is kept as cancelled. */
+export function CorrectTimeDialog(props: {
+  eventId: string; type: 'IN' | 'OUT'; employeeName: string; date: string; time: string; lateMinutes: number | null; onClose(): void;
+}) {
+  const { eventId, type, onClose } = props;
+  const word = type === 'IN' ? 'check-in' : 'check-out';
+  const { toast } = useToast();
+  const refresh = useRefresh();
+  const [time, setTime] = useState(props.time);
+  const [reason, setReason] = useState('');
+  const changed = time !== '' && time !== props.time;
+  const preview = useQuery({
+    queryKey: ['attendance', 'correction', eventId, time] as const,
+    queryFn: () => adminPost<Correction>(`/events/${eventId}/correct`, { time, preview: true }),
+    enabled: changed, retry: false, staleTime: 0,
+  });
+  const save = useMutation({
+    mutationFn: () => adminPost<Correction>(`/events/${eventId}/correct`, { time, reason }),
+    onSuccess: () => { refresh(['attendance'] as const); toast({ title: 'Time corrected', description: `${props.employeeName}, ${props.date}: ${word} ${time}` }); onClose(); },
+  });
+  const problem = save.error ?? (changed ? preview.error : null);
+  return (
+    <Dialog open onOpenChange={o => { if (!o) onClose(); }}>
+      <DialogContent className="max-w-md" data-testid="correct-time-dialog">
+        <DialogHeader>
+          <DialogTitle>Correct {word} time</DialogTitle>
+          <DialogDescription>
+            {props.employeeName} · {props.date} · recorded {props.time}{props.lateMinutes ? ` (late by ${props.lateMinutes} min)` : ''}. The old entry is kept as cancelled.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="ct-time">Actual time (India time)</Label>
+            <Input id="ct-time" type="time" value={time} onChange={e => { setTime(e.target.value); save.reset(); }} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ct-reason">Reason (kept on record)</Label>
+            <Textarea id="ct-reason" rows={3} maxLength={300} value={reason} onChange={e => setReason(e.target.value)} placeholder="For example: was in class, sent the message late" />
+          </div>
+          {changed && type === 'IN' && preview.data && <Alert><AlertDescription>{correctionSummary(preview.data, Boolean(props.lateMinutes))}</AlertDescription></Alert>}
+          {problem && <Alert variant="destructive" role="alert"><AlertDescription>{errorText(problem)}</AlertDescription></Alert>}
+        </div>
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={onClose}>Close without changing</Button>
+          <Button onClick={() => save.mutate()} disabled={save.isPending || !changed || reason.trim().length < 5}>{save.isPending ? 'Saving…' : 'Save corrected time'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -93,15 +154,15 @@ export function CancelEventDialog(props: { eventId: string; label: string; open:
   const [error, setError] = useState<string | null>(null);
   const cancel = useMutation({
     mutationFn: () => adminPost(`/events/${eventId}/cancel`, { reason }),
-    onSuccess: () => { refresh(['attendance'] as const); toast({ title: 'Record cancelled', description: label }); onClose(); },
+    onSuccess: () => { refresh(['attendance'] as const); toast({ title: 'Entry deleted', description: label }); onClose(); },
     onError: e => setError(errorText(e)),
   });
   return (
     <Dialog open={open} onOpenChange={o => { if (!o) onClose(); }}>
       <DialogContent className="max-w-md" data-testid="cancel-event-dialog">
         <DialogHeader>
-          <DialogTitle>Cancel this record?</DialogTitle>
-          <DialogDescription>{label}. It stays in the history, marked as cancelled, and no longer counts. You can then add the right one.</DialogDescription>
+          <DialogTitle>Delete this entry?</DialogTitle>
+          <DialogDescription>{label}. It no longer counts, and is kept on record as cancelled. To change only the time, use "Correct time" instead.</DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
           <Label htmlFor="ce-reason">Reason (required)</Label>
@@ -111,7 +172,7 @@ export function CancelEventDialog(props: { eventId: string; label: string; open:
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={onClose}>Keep it</Button>
           <Button variant="destructive" onClick={() => { setError(null); cancel.mutate(); }} disabled={cancel.isPending || reason.trim().length < 5}>
-            {cancel.isPending ? 'Cancelling…' : 'Cancel the record'}
+            {cancel.isPending ? 'Deleting…' : 'Delete entry'}
           </Button>
         </DialogFooter>
       </DialogContent>

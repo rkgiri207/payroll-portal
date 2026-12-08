@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { adminDownload, adminGet, todayIst, type DayHistory, type EmployeeMonth } from './api';
 import { dayLabel, monthGrid, monthLabel } from './leave-calendar';
 import { dayActions, ENTRY_TEXT, historyMonths, LOCATION_WORDS, SOURCE_WORDS, statCards, type DayAction } from './history-helpers';
-import { CancelEventDialog, ManualEntryDialog } from './manual-entry-dialog';
+import { CancelEventDialog, CorrectTimeDialog, ManualEntryDialog } from './manual-entry-dialog';
 import { CELL_CLASS, cellText, cellTitle, STATUS_WORDS } from './report-helpers';
 import { daysText } from './year-end-helpers';
 import { errorText } from './use-attendance';
@@ -22,7 +22,7 @@ const TONE_TEXT = { good: 'text-emerald-600 dark:text-emerald-400', warn: 'text-
 const LEAVE_DAY_WORDS: Record<string, string> = { FULL: 'Full day', FIRST_HALF: 'First half', SECOND_HALF: 'Second half' };
 const range = (a: string, b: string) => (a === b ? dayLabel(a) : `${dayLabel(a)} to ${dayLabel(b)}`);
 
-type DialogState = { kind: 'add'; date: string; type: 'IN' | 'OUT' } | { kind: 'cancel'; eventId: string; label: string } | null;
+type DialogState = { kind: 'add'; date: string; type: 'IN' | 'OUT' } | { kind: 'cancel'; eventId: string; label: string } | { kind: 'correct'; eventId: string; type: 'IN' | 'OUT'; date: string; time: string; lateMinutes: number | null } | null;
 
 /** The month, given data. Separate from the page so it can be tested without a network. */
 export function HistoryView(props: { history: EmployeeMonth; today: string; isDirector: boolean; onAction?(action: DayAction, day: DayHistory): void; showLeave?: boolean }) {
@@ -93,12 +93,14 @@ export function HistoryView(props: { history: EmployeeMonth; today: string; isDi
                         {d.source === 'MANUAL' ? <><Badge variant="outline">By the Director</Badge>{d.manualReason && <span className="mt-0.5 block text-muted-foreground">{d.manualReason}</span>}</> : d.source ? SOURCE_WORDS[d.source] : ''}
                       </TableCell>
                       {isDirector && (
-                        <TableCell className="space-x-1 text-right">
-                          {actions.includes('ADD_IN') && <Button size="sm" variant="outline" data-testid="act-add-in" onClick={() => onAction?.('ADD_IN', d)}>Add check-in</Button>}
-                          {actions.includes('ADD_OUT') && <Button size="sm" variant="outline" data-testid="act-add-out" onClick={() => onAction?.('ADD_OUT', d)}>Add check-out</Button>}
-                          {actions.includes('CANCEL_OUT') && <Button size="sm" variant="ghost" data-testid="act-cancel-out" onClick={() => onAction?.('CANCEL_OUT', d)}>Cancel check-out</Button>}
-                          {actions.includes('CANCEL_IN') && <Button size="sm" variant="ghost" data-testid="act-cancel-in" onClick={() => onAction?.('CANCEL_IN', d)}>Cancel check-in</Button>}
-                        </TableCell>
+                        <TableCell><div className="flex flex-wrap justify-end gap-1">
+                          {actions.includes('ADD_IN') && <Button size="sm" variant="outline" data-testid="act-add-in" onClick={() => onAction?.('ADD_IN', d)}>Add missed check-in</Button>}
+                          {actions.includes('ADD_OUT') && <Button size="sm" variant="outline" data-testid="act-add-out" onClick={() => onAction?.('ADD_OUT', d)}>Add missed check-out</Button>}
+                          {actions.includes('CORRECT_IN') && <Button size="sm" variant="outline" data-testid="act-correct-in" onClick={() => onAction?.('CORRECT_IN', d)}>Correct check-in time</Button>}
+                          {actions.includes('CORRECT_OUT') && <Button size="sm" variant="outline" data-testid="act-correct-out" onClick={() => onAction?.('CORRECT_OUT', d)}>Correct check-out time</Button>}
+                          {actions.includes('CANCEL_OUT') && <Button size="sm" variant="ghost" data-testid="act-cancel-out" onClick={() => onAction?.('CANCEL_OUT', d)}>Delete check-out entry</Button>}
+                          {actions.includes('CANCEL_IN') && <Button size="sm" variant="ghost" data-testid="act-cancel-in" onClick={() => onAction?.('CANCEL_IN', d)}>Delete check-in entry</Button>}
+                        </div></TableCell>
                       )}
                     </TableRow>
                   );
@@ -237,6 +239,8 @@ export function EmployeeHistory({ employeeId, employeeName, isDirector, showLeav
   const act = (action: DayAction, day: DayHistory) => {
     if (action === 'ADD_IN') setDialog({ kind: 'add', date: day.date, type: 'IN' });
     else if (action === 'ADD_OUT') setDialog({ kind: 'add', date: day.date, type: 'OUT' });
+    else if (action === 'CORRECT_IN' && day.inEventId) setDialog({ kind: 'correct', eventId: day.inEventId, type: 'IN', date: dayLabel(day.date), time: day.inTime ?? '', lateMinutes: day.status === 'L' ? day.lateMinutes ?? null : null });
+    else if (action === 'CORRECT_OUT' && day.outEventId) setDialog({ kind: 'correct', eventId: day.outEventId, type: 'OUT', date: dayLabel(day.date), time: day.outTime ?? '', lateMinutes: null });
     else if (action === 'CANCEL_OUT' && day.outEventId) setDialog({ kind: 'cancel', eventId: day.outEventId, label: `Check-out at ${day.outTime} on ${dayLabel(day.date)}` });
     else if (action === 'CANCEL_IN' && day.inEventId) setDialog({ kind: 'cancel', eventId: day.inEventId, label: `Check-in at ${day.inTime} on ${dayLabel(day.date)}` });
   };
@@ -265,6 +269,7 @@ export function EmployeeHistory({ employeeId, employeeName, isDirector, showLeav
       {dialog?.kind === 'add' && (
         <ManualEntryDialog key={`${dialog.date}-${dialog.type}`} employeeId={employeeId} employeeName={employeeName} date={dialog.date} type={dialog.type} open onClose={() => setDialog(null)} />
       )}
+      {dialog?.kind === 'correct' && <CorrectTimeDialog key={dialog.eventId} eventId={dialog.eventId} type={dialog.type} employeeName={employeeName} date={dialog.date} time={dialog.time} lateMinutes={dialog.lateMinutes} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'cancel' && <CancelEventDialog eventId={dialog.eventId} label={dialog.label} open onClose={() => setDialog(null)} />}
     </Card>
   );

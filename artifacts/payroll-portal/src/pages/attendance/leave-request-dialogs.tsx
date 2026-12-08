@@ -17,6 +17,45 @@ import { errorText, useRefresh } from './use-attendance';
 
 export type DecisionMode = 'approve' | 'reject' | 'cancel';
 
+/** The button says how many days will become paid. */
+export const convertLabel = (days: number): string => `Convert ${days} ${days === 1 ? 'day' : 'days'} to paid leave`;
+
+/** Shows the figures before and after, then turns days without pay into paid days. */
+export function RecalculateDialog({ request, onClose }: { request: LeaveRequest; onClose(): void }) {
+  const { toast } = useToast();
+  const refresh = useRefresh();
+  const plan = request.recalculation;
+  const run = useMutation({
+    mutationFn: () => adminPost<{ paidDays: number; lopDays: number }>(`/leave/requests/${request.id}/recalculate`, {}),
+    onSuccess: r => { refresh(requestKeys.all); toast({ title: 'Changed to paid leave', description: `${request.employeeName}: ${r.paidDays} paid, ${r.lopDays} without pay` }); onClose(); },
+  });
+  if (!plan?.possible) return null;
+  return (
+    <Dialog open onOpenChange={o => { if (!o) onClose(); }}>
+      <DialogContent data-testid="recalculate-dialog">
+        <DialogHeader>
+          <DialogTitle>{`${convertLabel(plan.extraDays)}?`}</DialogTitle>
+          <DialogDescription>{`${request.employeeName} · ${request.leaveTypeName} · ${requestDates(request)}`}</DialogDescription>
+        </DialogHeader>
+        <table className="w-full text-sm">
+          <thead><tr className="text-left text-muted-foreground"><th className="py-1 font-medium" /><th className="font-medium">Now</th><th className="font-medium">After</th></tr></thead>
+          <tbody>
+            <tr className="border-t"><td className="py-1">Paid days</td><td>{request.paidDays}</td><td className="font-semibold">{plan.paidDays}</td></tr>
+            <tr className="border-t"><td className="py-1">Days without pay</td><td>{request.lopDays}</td><td className="font-semibold">{plan.lopDays}</td></tr>
+            <tr className="border-t"><td className="py-1">{`${request.leaveTypeName} balance`}</td><td>{plan.balance}</td><td className="font-semibold">{plan.balanceAfter}</td></tr>
+          </tbody>
+        </table>
+        <p className="text-xs text-muted-foreground">The leave type and dates stay the same. Only days credited by the month of the leave are used. If you have already made that month&apos;s payroll sheet, generate it again.</p>
+        {run.isError && <Alert variant="destructive" role="alert"><AlertDescription>{errorText(run.error)}</AlertDescription></Alert>}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>Keep as it is</Button>
+          <Button type="button" disabled={run.isPending} onClick={() => run.mutate()}>{run.isPending ? 'Saving…' : convertLabel(plan.extraDays)}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function DecisionDialog({ request, mode, onClose }: { request: LeaveRequest; mode: DecisionMode; onClose(): void }) {
   const { toast } = useToast();
   const refresh = useRefresh();
@@ -61,6 +100,7 @@ export function DecisionDialog({ request, mode, onClose }: { request: LeaveReque
               <p className="text-xs text-muted-foreground">
                 Balance now {approval.balance} day{approval.balance === 1 ? '' : 's'}; it will be {Math.max(approval.balance - approval.paidDays, 0)} after approval.
                 The split is fixed at the moment you approve.
+                {approval.usable !== undefined && approval.usable < approval.balance ? ` Only ${Math.max(approval.usable, 0)} of these days were credited by the month of this leave.` : ''}
               </p>
             </div>
           ) : (

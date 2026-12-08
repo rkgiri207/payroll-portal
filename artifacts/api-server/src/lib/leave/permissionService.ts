@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { pgCode, PG_UNIQUE_VIOLATION } from '../attendance/adminAccess';
 import { getShifts } from '../attendance/campusData';
 import { withTransaction, type PoolLike, type Queryable } from '../attendance/db';
+import { recheckCheckIn } from '../attendance/permissionLate';
 import { loadSettings } from '../attendance/settings';
 import type { ShiftRow } from '../attendance/shift';
 import { istParts, timeToMinutes } from '../attendance/time';
@@ -144,6 +145,7 @@ export async function approvePermission(pool: PoolLike, input: { requestId: stri
     if (!r) return { status: 'NOT_FOUND' };
     if (r.status !== 'PENDING') return { status: 'ALREADY', request: r };
     await q.query(`update permission_requests set status = 'APPROVED', decided_via = $2, decided_by_user_id = $3, decided_at = now() where id = $1`, [r.id, input.via, input.userId]);
+    await recheckCheckIn(q, r.employeeId, r.date, r.id);
     return { status: 'DONE', request: (await lockPermission(q, r.id))! };
   });
 }
@@ -179,6 +181,7 @@ export async function cancelPermission(pool: PoolLike, input: { requestId: strin
     if (r.status === 'APPROVED' && reason === '') return refused('INVALID_INPUT', 'Please give a reason for cancelling an approved permission.');
     await q.query(`update permission_requests set status = 'CANCELLED', cancelled_at = now(), cancelled_by = $2, cancel_reason = $3 where id = $1`,
       [r.id, input.canceller.by, reason === '' ? null : reason]);
+    if (r.status === 'APPROVED') await recheckCheckIn(q, r.employeeId, r.date, r.id);
     return { status: 'DONE', request: (await lockPermission(q, r.id))! };
   });
 }

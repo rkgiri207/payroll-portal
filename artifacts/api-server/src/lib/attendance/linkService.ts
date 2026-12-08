@@ -9,7 +9,8 @@ import { getDayStatus } from '../leave/dayStatus';
 import { formatIstDate, formatIstTime, lockedText } from './messages';
 import { flushOutbox, type ServiceDeps } from './attendanceService';
 import { loadSettings } from './settings';
-import { evaluatePunctuality, pickShift } from './shift';
+import { pickShift } from './shift';
+import { judgeWithPermission } from './permissionLate';
 import { decodeSelfie, type SelfieStorage } from './selfieStorage';
 import { findAcademicYearForDate, isOutsideAcademicYear } from '../leave/academicYear';
 import { istParts } from './time';
@@ -259,7 +260,7 @@ export async function submitSelfie(
       if (!shift && day.specialWorking) {
         shift = [1, 2, 3, 4, 5, 6].map(weekday => pickShift(shifts, ist.workDate, weekday)).find(Boolean) ?? null;
       }
-      const result = evaluatePunctuality(shift, ist.minuteOfDay);
+      const result = await judgeWithPermission(deps.pool, record.employeeId, ist.workDate, shift, ist.minuteOfDay);
       punctuality = result.punctuality;
       lateMinutes = result.lateMinutes;
     }

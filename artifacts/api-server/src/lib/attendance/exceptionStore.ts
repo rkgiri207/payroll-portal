@@ -29,6 +29,17 @@ export async function openException(q: Queryable, e: NewException): Promise<stri
   return rows[0]?.id ?? null;
 }
 
+/**
+ * True for an exception that still needs a look. A failed location check or a locked link answers itself once the
+ * same kind of entry (check-in or check-out) is recorded for that day, so it drops out of the open list and count.
+ * The row is not changed: if that entry is later rejected, the exception shows again.
+ */
+export const stillNeedsALook = (x: string): string => `not (${x}.kind in ('GPS_OUTSIDE_RADIUS','POOR_ACCURACY','TOKEN_LOCKED')
+  and exists (select 1 from attendance_events done
+               where done.employee_id = ${x}.employee_id and done.work_date = ${x}.work_date
+                 and done.is_valid and done.review_status <> 'REJECTED'
+                 and done.event_type = coalesce((select t.event_type from attendance_tokens t where t.id = ${x}.token_id), 'IN')))`;
+
 export interface ExceptionRow {
   id: string;
   employeeId: number;
@@ -59,6 +70,7 @@ export async function listExceptions(
        join employees e on e.id = x.employee_id
        left join campuses c on c.id = x.campus_id
       where ($1::text is null or x.status = $1)
+        and ($1::text is distinct from 'OPEN' or ${stillNeedsALook('x')})
       order by x.created_at desc
       limit $2`,
     [opts.status ?? null, limit],

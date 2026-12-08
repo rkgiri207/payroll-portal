@@ -209,7 +209,7 @@ test('unmarked tab lists people and explains it is not an absence', () => {
   assert.match(view(data(), 'unmarked', new Set(), c => c.setQueryData(keys.unmarked, { workDate: '2026-03-02', unmarked: [] })), /Nobody is unmarked/);
 });
 
-test('exceptions tab lists open issues with a review button', () => {
+test('exceptions tab lists open issues with a dismiss button', () => {
   const exceptions: ExceptionRow[] = [{
     id: 'x1', employeeId: 7, employeeCode: 'T001', employeeName: 'Asha Rao', campusId: 1, campusName: 'Main Campus',
     workDate: '2026-03-01', kind: 'MISSING_OUT', detail: 'No check-out recorded (shift ends 16:00)', status: 'OPEN', createdAt: '2026-03-01T12:00:00Z',
@@ -218,14 +218,14 @@ test('exceptions tab lists open issues with a review button', () => {
   assert.match(html, /No check-out recorded/);
   assert.match(html, /shift ends 16:00/);
   assert.match(html, /01 Mar 2026/);
-  assert.match(html, />Review</);
+  assert.match(html, />Dismiss alert \(no change to pay\)</);
   assert.match(view(data(), 'exceptions', new Set(), c => c.setQueryData(keys.exceptions, { exceptions: [] })), /No open exceptions/);
 });
 
 test('review tab offers approve and reject, and a selfie button when one exists', () => {
   const html = view(data(), 'review', new Set(), c => c.setQueryData(keys.pending, { events: [event({ id: 'e1' }), event({ id: 'e2', hasSelfie: false, employeeName: 'Ravi Kumar', employeeId: 8 })] }));
   assert.equal((html.match(/data-testid="pending-row"/g) ?? []).length, 2);
-  assert.equal((html.match(/Approve/g) ?? []).length, 2);                               // one per row
+  assert.equal((html.match(/Accept entry/g) ?? []).length, 2);                             // one per row
   assert.equal((html.match(/Reject/g) ?? []).length, 2);
   assert.equal((html.match(/View selfie of/g) ?? []).length, 1);
   assert.match(html, /Selfies are for review only/);

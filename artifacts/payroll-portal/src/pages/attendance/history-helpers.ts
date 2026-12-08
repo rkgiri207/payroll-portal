@@ -20,7 +20,7 @@ export function historyMonths(today: string, count = 24): string[] {
   return Array.from({ length: count }, (_, i) => shiftMonth(current, -i));
 }
 
-export type DayAction = 'ADD_IN' | 'ADD_OUT' | 'CANCEL_IN' | 'CANCEL_OUT';
+export type DayAction = 'ADD_IN' | 'ADD_OUT' | 'CORRECT_IN' | 'CORRECT_OUT' | 'CANCEL_IN' | 'CANCEL_OUT';
 
 /**
  * What the Director can do about a day, within the correction window: add the check-in that is missing,
@@ -31,6 +31,8 @@ export function dayActions(day: Pick<DayHistory, 'date' | 'future' | 'status' | 
   const out: DayAction[] = [];
   if (!day.inEventId && day.status === 'N') out.push('ADD_IN');
   if (day.inEventId && !day.outEventId) out.push('ADD_OUT');
+  if (day.inEventId) out.push('CORRECT_IN');
+  if (day.outEventId) out.push('CORRECT_OUT');
   if (day.outEventId) out.push('CANCEL_OUT');
   else if (day.inEventId) out.push('CANCEL_IN');
   return out;

@@ -33,7 +33,7 @@ import { applyChange, locksForCampus, previewChange } from '../lib/attendance/sh
 import {
   applyAssign, createGroup, deleteGroup, listEmployeeShifts, listGroups, previewAssign, removeUpcoming, renameGroup, validateAssign, validateGroupName,
 } from '../lib/attendance/shiftGroups';
-import { addManualEntry, cancelEvent, validateCancel, validateManualEntry } from '../lib/attendance/manualEntry';
+import { addManualEntry, cancelEvent, correctEventTime, validateCorrection, validateCancel, validateManualEntry } from '../lib/attendance/manualEntry';
 import { employeeMonthSheets, fileSafe, tablesToXlsx } from '../lib/leave/reportExcel';
 import { weekdayOf } from '../lib/leave/calendar';
 import { countPendingApprovals, getDayNotice, listOnLeaveToday, leaveCalendar, calendarWindow, listPermissionsToday } from '../lib/leave/leaveDashboard';
@@ -503,6 +503,18 @@ router.post('/employees/:id/attendance', handle(async (req, res) => {
   const outcome = await addManualEntry(db, { ...v.value, employeeId: id, userId, now: new Date() });
   if (!outcome.ok) return bad(res, outcome.message, outcome.code === 'NOT_FOUND' ? 404 : 409);
   res.status(201).json(outcome);
+}));
+
+/** Correct the time of a record in one step. Only the Director; `preview` says what it would do. */
+router.post('/events/:id/correct', handle(async (req, res) => {
+  const { userId, role } = actorOf(res);
+  if (role !== 'DIRECTOR') return bad(res, 'Only the Director can correct attendance', 403);
+  if (!UUID.test(String(req.params.id))) return bad(res, 'Invalid record');
+  const v = validateCorrection(req.body);
+  if (!v.ok) return bad(res, v.error);
+  const outcome = await correctEventTime(db, { ...v.value, eventId: String(req.params.id), userId, now: new Date() });
+  if (!outcome.ok) return bad(res, outcome.message, outcome.code === 'NOT_FOUND' ? 404 : 409);
+  res.json(outcome);
 }));
 
 /** Cancel a wrong record (kept, marked not valid). Only the Director; a reason is required and kept. */

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { LeaveRequest } from './leave-requests-api';
 import { canCancel, cancelNeedsReason, decisionLine, isAutoRejected, missingForCheck, requestCost, requestDates, waitingDays } from './request-helpers';
+import { convertLabel } from './leave-request-dialogs';
 
 const req = (over: Partial<LeaveRequest> = {}): LeaveRequest => ({
   id: 'x', status: 'PENDING', employeeId: 1, employeeCode: 'T001', employeeName: 'Asha Rao', leaveTypeId: 1, leaveTypeName: 'Casual Leave',
@@ -51,4 +52,9 @@ test('the hint names exactly what is still missing before the days can be checke
   assert.equal(missingForCheck(true, true, false), 'the first day');
   assert.equal(missingForCheck(false, true, true), 'an employee');
   assert.equal(missingForCheck(true, true, true), '');
+});
+
+test('the convert button says how many days become paid', () => {
+  assert.equal(convertLabel(1), 'Convert 1 day to paid leave');
+  assert.equal(convertLabel(1.5), 'Convert 1.5 days to paid leave');
 });

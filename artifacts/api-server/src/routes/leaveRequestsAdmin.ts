@@ -7,6 +7,7 @@ import { asPoolLike } from '../lib/attendance/db';
 import { istParts } from '../lib/attendance/time';
 import type { DayMode } from '../lib/leave/leaveEvaluate';
 import { approveLeave, cancelLeave, decisionText, rejectLeave, suggestedSplit, type DecisionResult } from '../lib/leave/decisionService';
+import { planRecalculation, recalculateLeave } from '../lib/leave/recalculate';
 import { onLeaveDecided, onLeaveSubmitted } from '../lib/leave/leaveEvents';
 import { capReachedText, previewLeave, submitLeaveRequest } from '../lib/leave/leaveService';
 import { toRequest, REQUEST_COLUMNS, type LeaveStatus } from '../lib/leave/leaveRequestStore';
@@ -111,7 +112,15 @@ router.get('/requests', handle(async (req, res) => {
     listRequests(db, { status, academicYearId, employeeId, limit }),
     countByStatus(db, academicYearId),
   ]);
-  res.json({ requests, counts });
+  // Each pending request shows what approving it now would cost; approved days without pay show whether they can be paid.
+  const shown = await Promise.all(requests.map(async item => {
+    if (item.status === 'PENDING') {
+      const { rows } = await db.query<Parameters<typeof toRequest>[0]>(`select ${REQUEST_COLUMNS} from leave_requests where id = $1`, [item.id]);
+      return rows[0] ? { ...item, ifApproved: await suggestedSplit(db, toRequest(rows[0])) } : item;
+    }
+    return item.status === 'APPROVED' && item.lopDays > 0 ? { ...item, recalculation: await planRecalculation(db, item) } : item;
+  }));
+  res.json({ requests: shown, counts });
 }));
 
 /** One request with its days and what approving it would do right now. */
@@ -142,6 +151,17 @@ async function finish(req: Request, res: Response, result: DecisionResult, actio
 }
 
 const typeNameOf = async (id: string) => (await getRequestItem(db, id))?.leaveTypeName ?? 'Leave';
+
+/** Turn days without pay into paid days after a balance was credited. Only the Director. */
+router.post('/requests/:id/recalculate', handle(async (req, res) => {
+  const { userId, role } = actorOf(res);
+  if (role !== 'DIRECTOR') return bad(res, 'Only the Director can recalculate leave', 403);
+  const id = String(req.params.id);
+  if (!/^[0-9a-f-]{36}$/.test(id)) return bad(res, 'Leave request not found', 404);
+  const outcome = await recalculateLeave(db, { requestId: id, userId });
+  if (!outcome.ok) return bad(res, outcome.message, outcome.code === 'NOT_FOUND' ? 404 : 409, { code: outcome.code });
+  res.json(outcome);
+}));
 
 /** Only the Director decides leave. Checked here and again by the database. */
 router.post('/requests/:id/approve', handle(async (req, res) => {

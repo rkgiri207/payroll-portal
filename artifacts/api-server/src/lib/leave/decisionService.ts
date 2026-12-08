@@ -1,5 +1,6 @@
 import { withTransaction, type PoolLike, type Queryable } from '../attendance/db';
 import { splitPaidLop, type InsufficientBalance } from './balance';
+import { balancesFor } from './recalculate';
 import { niceDay } from './leaveEvaluate';
 import { REQUEST_COLUMNS, toRequest, type LeaveRequestRecord } from './leaveRequestStore';
 
@@ -38,14 +39,6 @@ async function lockBalance(q: Queryable, r: LeaveRequestRecord): Promise<void> {
   await q.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`leave-balance:${r.employeeId}:${r.leaveTypeId}:${r.academicYearId}`]);
 }
 
-async function currentBalance(q: Queryable, r: LeaveRequestRecord): Promise<number> {
-  const { rows } = await q.query<{ balance: number }>(
-    `select coalesce((select balance from leave_balances where employee_id = $1 and leave_type_id = $2 and academic_year_id = $3), 0)::float8 as balance`,
-    [r.employeeId, r.leaveTypeId, r.academicYearId],
-  );
-  return rows[0]?.balance ?? 0;
-}
-
 async function typeAndRule(q: Queryable, r: LeaveRequestRecord): Promise<{ name: string; tracksBalance: boolean; rule: InsufficientBalance }> {
   const { rows } = await q.query<{ name: string; tracks_balance: boolean; insufficient_balance: InsufficientBalance | null }>(
     `select t.name, t.tracks_balance, p.insufficient_balance
@@ -58,11 +51,12 @@ async function typeAndRule(q: Queryable, r: LeaveRequestRecord): Promise<{ name:
 }
 
 /** What approving would do right now, for the screen the Director sees before deciding. */
-export async function suggestedSplit(q: Queryable, r: LeaveRequestRecord): Promise<{ ok: true; paidDays: number; lopDays: number; balance: number } | { ok: false; balance: number; message: string }> {
-  const [balance, type] = await Promise.all([currentBalance(q, r), typeAndRule(q, r)]);
-  const split = splitPaidLop({ requestedDays: r.totalDays, balance, tracksBalance: type.tracksBalance, insufficientBalance: type.rule });
+export async function suggestedSplit(q: Queryable, r: LeaveRequestRecord): Promise<{ ok: true; paidDays: number; lopDays: number; balance: number; usable: number } | { ok: false; balance: number; message: string }> {
+  const [{ balance, usable }, type] = await Promise.all([balancesFor(q, r), typeAndRule(q, r)]);
+  // Only what was credited by the leave's month counts, so a later month's credit never pays for it.
+  const split = splitPaidLop({ requestedDays: r.totalDays, balance: usable, tracksBalance: type.tracksBalance, insufficientBalance: type.rule });
   return split.ok
-    ? { ok: true, paidDays: split.paidDays, lopDays: split.lopDays, balance }
+    ? { ok: true, paidDays: split.paidDays, lopDays: split.lopDays, balance, usable }
     : { ok: false, balance, message: `Only ${split.availableDays} day${split.availableDays === 1 ? '' : 's'} of ${type.name} ${split.availableDays === 1 ? 'is' : 'are'} left, and the policy does not allow going beyond the balance.` };
 }
 
@@ -136,7 +130,7 @@ export async function cancelLeave(
       await lockBalance(q, request);
       // Reverse exactly what was deducted, once. The ledger's unique index also guards against a second reversal.
       const { rows } = await q.query<{ amount: number }>(
-        `select (-amount)::float8 as amount from leave_ledger where request_id = $1 and entry_type = 'DEDUCTION'`, [request.id],
+        `select coalesce(sum(-amount), 0)::float8 as amount from leave_ledger where request_id = $1 and entry_type = 'DEDUCTION'`, [request.id],
       );
       if (rows[0] && rows[0].amount > 0) {
         await q.query(

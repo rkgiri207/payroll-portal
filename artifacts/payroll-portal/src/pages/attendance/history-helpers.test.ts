@@ -19,8 +19,8 @@ test('the correction window is the last 62 days, never the future', () => {
 });
 
 test('the Director can add what is missing and cancel what is wrong; nobody else sees buttons', () => {
-  assert.deepEqual(dayActions(day({ outEventId: null, outTime: null }), TODAY, true), ['ADD_OUT', 'CANCEL_IN'], 'checked in, no check-out yet');
-  assert.deepEqual(dayActions(day(), TODAY, true), ['CANCEL_OUT'], 'both there: the check-out must be cancelled first');
+  assert.deepEqual(dayActions(day({ outEventId: null, outTime: null }), TODAY, true), ['ADD_OUT', 'CORRECT_IN', 'CANCEL_IN'], 'checked in, no check-out yet');
+  assert.deepEqual(dayActions(day(), TODAY, true), ['CORRECT_IN', 'CORRECT_OUT', 'CANCEL_OUT'], 'both there: either can be corrected; only the check-out can be deleted');
   assert.deepEqual(dayActions(day({ status: 'N', inEventId: null, outEventId: null, inTime: null, outTime: null }), TODAY, true), ['ADD_IN'], 'expected, no check-in');
   assert.deepEqual(dayActions(day({ status: 'V', inEventId: null, outEventId: null }), TODAY, true), [], 'on leave: nothing to add');
   assert.deepEqual(dayActions(day({ status: 'O', inEventId: null, outEventId: null }), TODAY, true), [], 'a day off: nothing to add');

@@ -11,7 +11,15 @@ export interface LeaveRequest {
   totalDays: number; paidDays: number; lopDays: number; submittedVia: 'WHATSAPP_LINK' | 'MANUAL';
   submittedAt: string; decidedVia: string | null; decidedAt: string | null; decisionNote: string | null;
   cancelledBy: string | null; cancelReason: string | null;
+  /** Pending only: what approving now would cost. */
+  ifApproved?: RequestDetail['ifApproved'];
+  /** Approved with days without pay only: whether they can now be paid. */
+  recalculation?: Recalculation;
 }
+
+export type Recalculation =
+  | { possible: true; paidDays: number; lopDays: number; extraDays: number; balance: number; balanceAfter: number }
+  | { possible: false; why: string };
 
 export type StatusCounts = Record<LeaveStatus, number>;
 
@@ -19,7 +27,7 @@ export interface RequestDetail {
   request: LeaveRequest;
   days: { date: string; fraction: number; campusName: string }[];
   /** What approving would do right now. null once the request is no longer pending. */
-  ifApproved: { ok: true; paidDays: number; lopDays: number; balance: number } | { ok: false; balance: number; message: string } | null;
+  ifApproved: { ok: true; paidDays: number; lopDays: number; balance: number; usable?: number } | { ok: false; balance: number; message: string } | null;
 }
 
 export interface Preview {

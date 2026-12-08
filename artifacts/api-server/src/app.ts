@@ -6,6 +6,7 @@ import connectPgSimple from "connect-pg-simple";
 import { pool } from "@workspace/db";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { staffGate } from "./middlewares/staffGate";
 import publicPayslipsRouter from './routes/publicPayslips';
 import attendanceWebhookRouter from './routes/attendanceWebhook';
 
@@ -79,6 +80,7 @@ app.use(
 );
 
 app.use(publicPayslipsRouter);
-app.use("/api", router);
+// Staff logins are limited here, in front of every route.
+app.use("/api", staffGate, router);
 
 export default app;

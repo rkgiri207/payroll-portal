@@ -20,6 +20,7 @@ import DashboardPage from '@/pages/dashboard';
 // Every other page is loaded only when it is opened, so the first visit downloads a small app file and
 // attendance users never download the payslip PDF code (and the other way round). Nothing about a page changes.
 const SettingsPage = lazy(() => import('@/pages/settings'));
+const UsersPage = lazy(() => import('@/pages/users/index'));
 const PayrollWizardPage = lazy(() => import('@/pages/payroll/index'));
 const PayrollHistoryPage = lazy(() => import('@/pages/payroll/history'));
 const PayrollRunDetailPage = lazy(() => import('@/pages/payroll/run-detail'));
@@ -76,6 +77,7 @@ function Router() {
           <Switch>
             <Route path="/" component={DashboardPage} />
             <Route path="/settings" component={SettingsPage} />
+            <Route path="/users" component={UsersPage} />
             <Route path="/payroll" component={PayrollWizardPage} />
             <Route path="/payroll/history" component={PayrollHistoryPage} />
             <Route path="/payroll/runs/:id" component={PayrollRunDetailPage} />

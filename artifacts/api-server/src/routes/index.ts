@@ -15,11 +15,14 @@ import attendanceRouter from './attendance';
 import leaveFormRouter from './leaveForm';
 import permissionFormRouter from './permissionForm';
 import payrollCalcRouter from './payrollCalc';
+import usersRouter from './users';
 
 const router = Router();
 
 router.use(healthRouter);
 router.use(authRouter);
+// Before the routers that guard everything below their mount point.
+router.use(usersRouter);
 router.use(companySettingsRouter);
 router.use(dashboardRouter);
 router.use(auditLogsRouter);

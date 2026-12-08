@@ -22,6 +22,7 @@ import {
   Palette,
   Scale,
   Sun,
+  UserCog,
 } from "lucide-react"
 import { useTheme } from "next-themes"
 
@@ -49,6 +50,8 @@ import {
 import { clearSessionDeadline } from "@/lib/session-expiration"
 import { useMe as useAttendanceAccess } from "@/pages/attendance/use-attendance"
 import { useCalcMe } from "@/pages/payroll-calc/api"
+import { staffPages, useAccess, ViewOnlyContext } from "@/lib/access"
+import ChangePassword from "@/pages/users/change-password"
 
 type NavLinkItem = { href: string; label: string; icon: typeof FileText; hint?: string; badge?: number }
 type NavGroup = { label: string; icon: typeof FileText; items: NavLinkItem[]; badge?: number }
@@ -98,13 +101,16 @@ export function LayoutShell({ children }: { children: ReactNode }) {
   const { theme, setTheme } = useTheme()
   const { data: user, isLoading: isUserLoading, isError: isUserError } = useGetMe()
   const { data: settings } = useGetCompanySettings()
+  // A staff login sees only the pages the Director gave it.
+  const access = useAccess(Boolean(user))
+  const isStaff = Boolean(access.data?.staff)
   // The Attendance menu item appears only when the module is switched on and this user has access.
   const attendanceAccess = useAttendanceAccess()
   // The Payroll Calculator item appears only for a signed-in Director or Admin.
   const calcAccess = useCalcMe()
   // Small counts on the menu for things waiting: shares the home page's data, so it costs nothing extra.
   const waiting = useQuery({
-    queryKey: attendanceKeys.dashboardDay(null), enabled: Boolean(attendanceAccess.data), retry: false, staleTime: 30_000,
+    queryKey: attendanceKeys.dashboardDay(null), enabled: Boolean(attendanceAccess.data) && !access.isLoading && (!isStaff || access.data?.access?.attendanceDashboard === "VIEW"), retry: false, staleTime: 30_000,
     refetchInterval: 60_000, refetchIntervalInBackground: false, queryFn: () => adminGet<Dashboard>("/dashboard"),
   })
   const failuresSeenAt = useFailuresSeenAt()
@@ -115,7 +121,8 @@ export function LayoutShell({ children }: { children: ReactNode }) {
     const items = entry.items.map(i => i.href === "/attendance/messages" ? { ...i, badge: failedReplies } : i.href === "/leave/requests" ? { ...i, badge: pendingRequests } : i)
     return { ...entry, items, badge: items.reduce((n, i) => n + (i.badge ?? 0), 0) }
   }
-  const navItems: NavEntry[] = [
+  const allowed = isStaff ? staffPages(access.data!.access) : []
+  const navItems: NavEntry[] = isStaff ? allowed.map(p => ({ href: p.href, label: p.label, icon: p.key === "reports" ? FileSpreadsheet : ClipboardCheck })) : [
     DASHBOARD_NAV,
     { label: "Payroll", icon: Banknote, items: [...PAYROLL_ITEMS, ...(calcAccess.data ? [CALC_NAV] : [])] },
     ...(attendanceAccess.data ? [EMPLOYEES_NAV, ...ATTENDANCE_NAV.map(withBadges)] : []),
@@ -126,6 +133,8 @@ export function LayoutShell({ children }: { children: ReactNode }) {
     mutation: {
       onSuccess: () => {
         clearSessionDeadline()
+        // Nothing this person loaded may be shown to whoever signs in next on this computer.
+        queryClient.clear();
         queryClient.setQueryData(getGetMeQueryKey(), null);
         setLocation("/login")
       }
@@ -138,6 +147,12 @@ export function LayoutShell({ children }: { children: ReactNode }) {
       setLocation("/login")
     }
   }, [user, isUserLoading, isUserError, location, setLocation])
+
+  const firstPage = allowed[0]?.href
+  const mustChange = Boolean(access.data?.mustChangePassword)
+  useEffect(() => {
+    if (isStaff && !mustChange && location === "/" && firstPage) setLocation(firstPage)
+  }, [isStaff, mustChange, location, firstPage, setLocation])
 
   if (isUserLoading || !user) {
     return null; // Wait for redirect or loading
@@ -254,7 +269,7 @@ export function LayoutShell({ children }: { children: ReactNode }) {
           </nav>
 
           <div className="ml-auto flex shrink-0 items-center gap-2">
-            <CommandPalette pages={palettePages} canSearchPeople={Boolean(attendanceAccess.data)} />
+            <CommandPalette pages={palettePages} canSearchPeople={Boolean(attendanceAccess.data) && !isStaff} />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full" aria-label="Account menu" data-testid="profile-menu-trigger">
@@ -269,12 +284,22 @@ export function LayoutShell({ children }: { children: ReactNode }) {
                   <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem asChild>
-                  <Link href="/settings" className="cursor-pointer" data-testid="nav-item-settings">
-                    <Settings className="h-4 w-4" />
-                    Settings
-                  </Link>
-                </DropdownMenuItem>
+                {!isStaff && (
+                  <DropdownMenuItem asChild>
+                    <Link href="/settings" className="cursor-pointer" data-testid="nav-item-settings">
+                      <Settings className="h-4 w-4" />
+                      Settings
+                    </Link>
+                  </DropdownMenuItem>
+                )}
+                {access.data?.canManageUsers && (
+                  <DropdownMenuItem asChild>
+                    <Link href="/users" className="cursor-pointer" data-testid="nav-item-users">
+                      <UserCog className="h-4 w-4" />
+                      Users &amp; access
+                    </Link>
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
                     <Palette className="h-4 w-4" />
@@ -306,7 +331,11 @@ export function LayoutShell({ children }: { children: ReactNode }) {
 
         <main>
         <div className="mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
-          {children}
+          {access.isLoading ? null
+            : mustChange ? <ChangePassword />
+              : isStaff && !allowed.some(p => p.href === location)
+                ? <p className="py-16 text-center text-sm text-muted-foreground" data-testid="no-access">{allowed.length === 0 ? "No pages have been given to this login yet. Please ask the Director." : "You do not have access to this page. Use the menu above."}</p>
+                : <ViewOnlyContext.Provider value={isStaff}>{children}</ViewOnlyContext.Provider>}
         </div>
         </main>
       </div>

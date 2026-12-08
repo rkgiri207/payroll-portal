@@ -20,6 +20,7 @@ import {
 } from './dashboard-helpers';
 import { ManualEntryDialog } from './manual-entry-dialog';
 import { SelfieDialog } from './selfie-dialog';
+import { useViewOnly } from '@/lib/access';
 import { errorText, keys, useRefresh } from './use-attendance';
 
 export function ToneBadge({ label }: { label: ToneLabel }) {
@@ -29,18 +30,24 @@ export function ToneBadge({ label }: { label: ToneLabel }) {
   return <Badge variant="secondary">{label.text}</Badge>;
 }
 
-export const EmployeeLink = ({ id, name, code }: { id: number; name: string; code: string }) => (
-  <div>
-    <Link href={`/attendance/employees/${id}`} className="font-medium text-primary underline-offset-4 hover:underline">{name}</Link>
-    <div className="text-xs text-muted-foreground">{code}</div>
-  </div>
-);
+export const EmployeeLink = ({ id, name, code }: { id: number; name: string; code: string }) => {
+  const viewOnly = useViewOnly();
+  return (
+    <div>
+      {viewOnly ? <span className="font-medium">{name}</span>
+        : <Link href={`/attendance/employees/${id}`} className="font-medium text-primary underline-offset-4 hover:underline">{name}</Link>}
+      <div className="text-xs text-muted-foreground">{code}</div>
+    </div>
+  );
+};
 
 const Empty = ({ children }: { children: string }) => <p className="py-10 text-center text-sm text-muted-foreground">{children}</p>;
 
 // ── Live feed ─────────────────────────────────────────────────────────────────
 export function FeedList(props: { events: FeedEvent[]; fresh?: Set<string>; showSelfie?: boolean; empty?: string }) {
-  const { events, fresh, showSelfie = true, empty = 'No attendance recorded yet today.' } = props;
+  const { events, fresh, empty = 'No attendance recorded yet today.' } = props;
+  const viewOnly = useViewOnly();
+  const showSelfie = (props.showSelfie ?? true) && !viewOnly;
   const [viewing, setViewing] = useState<FeedEvent | null>(null);
   if (events.length === 0) return <Empty>{empty}</Empty>;
   return (
@@ -161,6 +168,7 @@ function ExceptionDialog({ exception, onClose }: { exception: ExceptionRow; onCl
 export function ExceptionsList({ canCorrect = false }: { canCorrect?: boolean } = {}) {
   const [adding, setAdding] = useState<ExceptionRow | null>(null);
   const [selected, setSelected] = useState<ExceptionRow | null>(null);
+  const viewOnly = useViewOnly();
   const list = useQuery({
     queryKey: keys.exceptions,
     queryFn: () => adminGet<{ exceptions: ExceptionRow[] }>('/exceptions?status=OPEN'),
@@ -189,7 +197,7 @@ export function ExceptionsList({ canCorrect = false }: { canCorrect?: boolean } 
                 <TableCell>{x.campusName ?? '—'}</TableCell>
                 <TableCell className="space-x-1 whitespace-nowrap">
                   {canCorrect && x.kind === 'MISSING_OUT' && <Button size="sm" variant="outline" data-testid="exception-add-out" onClick={() => setAdding(x)}>Add check-out</Button>}
-                  <Button size="sm" variant="outline" onClick={() => setSelected(x)}>Review</Button>
+                  {!viewOnly && <Button size="sm" variant="outline" onClick={() => setSelected(x)}>Review</Button>}
                 </TableCell>
               </TableRow>
             ))}
@@ -237,6 +245,7 @@ function RejectDialog({ event, onClose }: { event: FeedEvent; onClose(): void })
 }
 
 export function PendingList() {
+  const viewOnly = useViewOnly();
   const { toast } = useToast();
   const refresh = useRefresh();
   const [rejecting, setRejecting] = useState<FeedEvent | null>(null);
@@ -276,11 +285,11 @@ export function PendingList() {
                 <TableCell><Badge variant={e.eventType === 'IN' ? 'default' : 'secondary'} className="mr-2">{e.eventType}</Badge><ToneBadge label={describeEvent(e)} /></TableCell>
                 <TableCell><ToneBadge label={describeGps(e)} /></TableCell>
                 <TableCell>
-                  <div className="flex items-center gap-1">
+                  {viewOnly ? null : <div className="flex items-center gap-1">
                     {e.hasSelfie && <Button variant="ghost" size="icon" aria-label={`View selfie of ${e.employeeName}`} onClick={() => setViewing(e)}><Camera className="h-4 w-4" /></Button>}
                     <Button size="sm" variant="outline" onClick={() => approve.mutate(e.id)} disabled={approve.isPending}><Check className="mr-1 h-4 w-4" />Approve</Button>
                     <Button size="sm" variant="outline" onClick={() => setRejecting(e)}><X className="mr-1 h-4 w-4" />Reject</Button>
-                  </div>
+                  </div>}
                 </TableCell>
               </TableRow>
             ))}

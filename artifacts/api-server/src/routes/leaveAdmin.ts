@@ -16,6 +16,9 @@ import permissionsRouter from './permissionsAdmin';
 import accrualRouter from './accrualAdmin';
 import yearEndRouter from './yearEndAdmin';
 import reportsRouter from './leaveReportsAdmin';
+import { loadWhatsAppConfig } from '../lib/attendance/whatsappSender';
+import { declareDays, listActiveCampuses, noticeRecipients, sendQueuedNotices, type Declaration } from '../lib/leave/declareDay';
+import { isValidDate } from '../lib/attendance/adminValidation';
 import { validateAcademicYear, validateHoliday, validateImportDates } from '../lib/leave/calendarValidation';
 
 /**
@@ -180,6 +183,38 @@ router.post('/calendar/years/:id/confirm', handle(async (req, res) => {
     entityId: String(year.id), newValue: { label: year.label, holidaysConfirmed: confirmed },
   });
   res.json({ ok: true, confirmed });
+}));
+
+/** What the "declare a day" form needs: the campuses, and how many staff a message would reach. */
+router.get('/calendar/declare-day', handle(async (req, res) => {
+  if (actorOf(res).role !== 'DIRECTOR') return bad(res, 'Only the Director can declare a day', 403);
+  const campusId = toId(req.query.campusId);
+  const today = istParts(new Date()).workDate;
+  res.json({ today, campuses: await listActiveCampuses(db), recipients: (await noticeRecipients(db, campusId, today)).length });
+}));
+
+/** Declare a sudden holiday or compensatory working day (optionally both), saved as confirmed. */
+router.post('/calendar/declare-day', handle(async (req, res) => {
+  const { userId, role } = actorOf(res);
+  if (role !== 'DIRECTOR') return bad(res, 'Only the Director can declare a day', 403);
+  const body = (req.body ?? {}) as { kind?: unknown; date?: unknown; compensationDate?: unknown; campusId?: unknown; reason?: unknown; notify?: unknown };
+  if (body.kind !== 'HOLIDAY' && body.kind !== 'SPECIAL_WORKING_DAY') return bad(res, 'Choose holiday or working day');
+  if (typeof body.date !== 'string' || !isValidDate(body.date)) return bad(res, 'Choose a valid date');
+  const items: Declaration[] = [{ kind: body.kind, date: body.date }];
+  if (body.kind === 'HOLIDAY' && body.compensationDate) {
+    if (typeof body.compensationDate !== 'string' || !isValidDate(body.compensationDate)) return bad(res, 'Choose a valid compensating date');
+    items.push({ kind: 'SPECIAL_WORKING_DAY', date: body.compensationDate });
+  }
+  const everyCampus = body.campusId === null || body.campusId === undefined;
+  const campusId = everyCampus ? null : toId(body.campusId);
+  if (!everyCampus && !campusId) return bad(res, 'Campus is not valid');
+  const result = await declareDays(db, {
+    items, campusId, reason: typeof body.reason === 'string' ? body.reason : '', notify: body.notify === true,
+    today: istParts(new Date()).workDate, userId, via: 'PORTAL',
+  });
+  if (!result.ok) return bad(res, result.error);
+  if (result.notified > 0) await sendQueuedNotices(db, loadWhatsAppConfig(process.env));
+  res.json({ ok: true, notified: result.notified });
 }));
 
 router.use(leavePolicyRouter);

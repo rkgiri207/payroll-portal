@@ -2,7 +2,7 @@ import * as React from "react"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "wouter"
-import { Activity, ArrowRight, Banknote, ChevronRight, ClipboardCheck, FileText, MessageSquare, Upload, Users } from "lucide-react"
+import { Activity, ArrowRight, Banknote, ChevronRight, ClipboardCheck, CloudRain, FileText, MessageSquare, Upload, Users } from "lucide-react"
 import { useGetDashboardStats } from "@workspace/api-client-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -19,6 +19,7 @@ import { keys as attendanceKeys, useMe as useAttendanceAccess } from "@/pages/at
 import { calcGet, calcKeys, useCalcMe, type BankRow, type DraftListItem, type DraftView } from "@/pages/payroll-calc/api"
 import { monthLabel, previousMonth, rupees } from "@/pages/payroll-calc/helpers"
 import { attentionItems, campusPeople, comingUp, greeting, PAYROLL_STEPS, payrollStepIndex, type AttentionItem, type ComingRow, type UpcomingHoliday } from "@/pages/home/home-helpers"
+import { DeclareDayDialog } from "@/pages/home/declare-day-dialog"
 
 const TONE: Record<AttentionItem["tone"], string> = {
   hot: "border-red-500/50 bg-red-500/10",
@@ -238,6 +239,7 @@ export default function DashboardPage() {
   const { data: stats, isLoading } = useGetDashboardStats()
   const attendance = useAttendanceAccess()
   const calc = useCalcMe()
+  const [declaring, setDeclaring] = useState(false)
   const hasAttendance = Boolean(attendance.data)
   const isDirector = calc.data?.role === "DIRECTOR"
   const hasCalc = Boolean(calc.data)
@@ -275,7 +277,13 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6" data-testid="page-dashboard">
       <PageHeader title={greeting(hour)} subtitle={`${today} · everything in one place`}
-        actions={hasCalc ? <Button asChild><Link href="/payroll-calc"><Banknote className="mr-2 h-4 w-4" />Open payroll calculator</Link></Button> : undefined} />
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {attendance.data?.role === "DIRECTOR" && <Button variant="outline" onClick={() => setDeclaring(true)} data-testid="declare-day"><CloudRain className="mr-2 h-4 w-4" />Emergency holiday / working day</Button>}
+            {hasCalc && <Button asChild><Link href="/payroll-calc"><Banknote className="mr-2 h-4 w-4" />Open payroll calculator</Link></Button>}
+          </div>
+        } />
+      {declaring && <DeclareDayDialog onClose={() => setDeclaring(false)} />}
 
       {(hasAttendance || hasCalc) && <AttentionStrip items={items} />}
 

@@ -5,6 +5,7 @@ import { findEventByToken, recordAttendanceEvent } from './eventStore';
 import { decideReview } from './autoApprove';
 import { openException, type ExceptionKind } from './exceptionStore';
 import { evaluateLocation } from './geo';
+import { getDayStatus } from '../leave/dayStatus';
 import { formatIstDate, formatIstTime, lockedText } from './messages';
 import { flushOutbox, type ServiceDeps } from './attendanceService';
 import { loadSettings } from './settings';
@@ -246,11 +247,22 @@ export async function submitSelfie(
   let shift = null;
   let punctuality: 'ON_TIME' | 'LATE' | 'NO_SHIFT' | 'NOT_APPLICABLE' = 'NOT_APPLICABLE';
   let lateMinutes: number | null = null;
+  let onHoliday = false;
   if (record.eventType === 'IN') {
-    shift = pickShift(await getShifts(deps.pool, campus.id, record.employeeId, ist.workDate), ist.workDate, ist.weekday);
-    const result = evaluatePunctuality(shift, ist.minuteOfDay);
-    punctuality = result.punctuality;
-    lateMinutes = result.lateMinutes;
+    const day = await getDayStatus(deps.pool, campus.id, ist.workDate);
+    onHoliday = day.holiday !== null;
+    // On a holiday the check-in is recorded, and there is no such thing as late.
+    if (!onHoliday) {
+      const shifts = await getShifts(deps.pool, campus.id, record.employeeId, ist.workDate);
+      shift = pickShift(shifts, ist.workDate, ist.weekday);
+      // A compensatory day on a weekday the shift does not run uses the usual weekday timing.
+      if (!shift && day.specialWorking) {
+        shift = [1, 2, 3, 4, 5, 6].map(weekday => pickShift(shifts, ist.workDate, weekday)).find(Boolean) ?? null;
+      }
+      const result = evaluatePunctuality(shift, ist.minuteOfDay);
+      punctuality = result.punctuality;
+      lateMinutes = result.lateMinutes;
+    }
   }
 
   const selfiePath = `${ist.workDate.slice(0, 4)}/${ist.workDate.slice(5, 7)}/${record.id}.${image.kind.extension}`;
@@ -270,14 +282,14 @@ export async function submitSelfie(
         gps: verified, selfiePath, tokenId: record.id, serverTs: now,
         outsideAcademicYear: isOutsideAcademicYear(yearLookup),
         review: decideReview({
-          enabled: settings.autoApproveNormalCheckins, eventType: record.eventType, punctuality,
+          enabled: settings.autoApproveNormalCheckins, eventType: record.eventType, punctuality: onHoliday ? 'ON_TIME' : punctuality,
           outsideAcademicYear: isOutsideAcademicYear(yearLookup),
         }),
       },
       async (q, saved) => {
         await queueEventAlerts(q, {
           settings, baseUrl, eventId: saved.eventId, eventType: record.eventType, serverTs: saved.serverTs,
-          punctuality, lateMinutes, employee: contact, campusName: campus.name,
+          punctuality, lateMinutes, employee: contact, campusName: campus.name, onHoliday,
         });
         if (record.eventType === 'IN' && punctuality === 'NO_SHIFT') {
           const id = await openException(q, {

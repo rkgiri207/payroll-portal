@@ -37,6 +37,8 @@ interface Overrides {
   eventByToken?: unknown;
   /** When true no Director WhatsApp number is configured. */
   noDirector?: boolean;
+  /** Confirmed calendar entries covering the day. */
+  calendar?: { kind: string; name: string }[];
 }
 
 function build(over: Overrides = {}) {
@@ -63,6 +65,7 @@ function build(over: Overrides = {}) {
     .on(/from attendance_attempts\s+where token_id/, {
       rows: over.verified === false ? [] : [{ reported_lat: 17.0001, reported_lng: 78.0, accuracy_m: 5, distance_m: 11.1 }],
     })
+    .on(/from holidays/, { rows: over.calendar ?? [] })
     .on(/from campus_shifts/, { rows: over.shifts ?? [shiftRow] })
     .on(/insert into attendance_events/, over.eventInsert === 'duplicate'
       ? { rows: [] } : { rows: [{ id: 'ev1', server_ts: NOW }] })
@@ -285,4 +288,25 @@ test('a failed alert queue rolls back the attendance and removes the selfie', as
   await assert.rejects(submitSelfie(deps, token, { image: jpeg }), /queue unavailable/);
   assert.equal(removed.length, 1);
   assert.ok(!db.calls.some(c => c.text === 'commit'));
+});
+
+test('a check-in on a declared holiday is recorded with no late mark', async () => {
+  const { db, deps, token } = build({ token: verifiedToken(), calendar: [{ kind: 'HOLIDAY', name: 'Cyclone' }] });
+  const result = await submitSelfie(deps, token, { image: jpeg });
+  assert.equal(result.http, 200);
+  assert.deepEqual([result.body.punctuality, result.body.lateMinutes], ['NOT_APPLICABLE', null]);
+  assert.ok(!outboxKinds(db).includes('DIRECTOR_LATE'));
+  const confirm = db.where(/insert into notification_outbox/).find(c => c.params[5] === 'CHECKIN_CONFIRM')!;
+  assert.match(String(confirm.params[9]), /Today is a holiday, so there is no late mark/);
+});
+
+test('a compensatory working day uses the weekday timing when the shift does not run that day', async () => {
+  // 2026-03-02 is a Monday; the shift runs Tuesday to Saturday only.
+  const shifts = [{ ...shiftRow, weekdays: [2, 3, 4, 5, 6] }];
+  const special = build({ token: verifiedToken(), shifts, calendar: [{ kind: 'WEEKLY_OFF', name: 'Off' }, { kind: 'SPECIAL_WORKING_DAY', name: 'Compensation' }] });
+  const result = await submitSelfie(special.deps, special.token, { image: jpeg });
+  assert.deepEqual([result.body.punctuality, result.body.lateMinutes], ['LATE', 15]);
+
+  const ordinary = build({ token: verifiedToken(), shifts });
+  assert.equal((await submitSelfie(ordinary.deps, ordinary.token, { image: jpeg })).body.punctuality, 'NO_SHIFT');
 });

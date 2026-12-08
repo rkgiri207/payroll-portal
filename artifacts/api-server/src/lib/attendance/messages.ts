@@ -40,9 +40,12 @@ export function describePunctuality(punctuality: string, lateMinutes: number | n
 }
 
 export function confirmText(opts: {
-  type: 'IN' | 'OUT'; campusName: string; at: Date; punctuality: string; lateMinutes: number | null;
+  type: 'IN' | 'OUT'; campusName: string; at: Date; punctuality: string; lateMinutes: number | null; onHoliday?: boolean;
 }): string {
-  const status = opts.type === 'IN' ? ` Status: ${describePunctuality(opts.punctuality, opts.lateMinutes)}.` : '';
+  const described = describePunctuality(opts.punctuality, opts.lateMinutes);
+  const status = opts.type !== 'IN' ? ''
+    : opts.onHoliday ? ' Today is a holiday, so there is no late mark.'
+      : described ? ` Status: ${described}.` : '';
   return `Your ${label(opts.type)} is recorded at ${formatIstTime(opts.at)} on ${formatIstDate(opts.at)} at ${opts.campusName}.${status}`;
 }
 

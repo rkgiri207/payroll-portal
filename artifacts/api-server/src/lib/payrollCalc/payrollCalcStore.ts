@@ -326,9 +326,15 @@ async function computeSheet(q: Queryable, month: number, year: number, settingsO
   add('Find absent days', `${absentPeople.length} people have working days with no check-in and no leave (${round2(absentPeople.reduce((n, i) => n + absentOf(i.fact).days, 0))} days in all). They count as LOP unless you mark them present.`);
 
   const lates = await q.query<{ employee_id: number; n: number }>(
-    `select employee_id, count(*)::int as n from attendance_events
-      where event_type = 'IN' and punctuality = 'LATE' and is_valid and review_status <> 'REJECTED'
-        and work_date between $1::date and $2::date group by employee_id`, [from, to],
+    // A late mark made before the day was declared a holiday does not count.
+    `select ev.employee_id, count(*)::int as n from attendance_events ev
+      where ev.event_type = 'IN' and ev.punctuality = 'LATE' and ev.is_valid and ev.review_status <> 'REJECTED'
+        and ev.work_date between $1::date and $2::date
+        and not (exists (select 1 from holidays h where h.status = 'CONFIRMED' and h.kind in ('HOLIDAY', 'WEEKLY_OFF')
+                          and ev.work_date between h.start_date and h.end_date and (h.campus_id is null or h.campus_id = ev.campus_id))
+                 and not exists (select 1 from holidays w where w.status = 'CONFIRMED' and w.kind = 'SPECIAL_WORKING_DAY'
+                          and ev.work_date between w.start_date and w.end_date and (w.campus_id is null or w.campus_id = ev.campus_id)))
+      group by ev.employee_id`, [from, to],
   );
   const latesBy = new Map(lates.rows.map(r => [r.employee_id, r.n]));
   add('Apply the late rule', settings.latesPerDeduction > 0 && settings.lateDeductionDays > 0

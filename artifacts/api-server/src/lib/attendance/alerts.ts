@@ -83,6 +83,8 @@ export interface EventAlertInput {
   lateMinutes: number | null;
   employee: { id: number; code: string; name: string; whatsapp: string };
   campusName: string;
+  /** A check-in on a declared holiday: recorded, never late. */
+  onHoliday?: boolean;
 }
 
 /**
@@ -101,7 +103,7 @@ export async function queueEventAlerts(q: Queryable, a: EventAlertInput): Promis
     payload: {
       body: confirmText({
         type: a.eventType, campusName: a.campusName, at: a.serverTs,
-        punctuality: a.punctuality, lateMinutes: a.lateMinutes,
+        punctuality: a.punctuality, lateMinutes: a.lateMinutes, onHoliday: a.onHoliday,
       }),
     },
     idempotencyKey: `confirm:${a.eventId}`,

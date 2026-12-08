@@ -10,6 +10,8 @@ import {
   alreadyMarkedText, campusChoiceText, helpText, needInFirstText, noCampusText, outsideYearText,
 } from './messages';
 import { findAcademicYearForDate, isOutsideAcademicYear } from '../leave/academicYear';
+import { handleDayCommand } from '../leave/dayCommands';
+import { sendQueuedNotices } from '../leave/declareDay';
 import { handleDirectorMessage } from '../leave/directorMessages';
 import { handlePermissionCommand } from '../leave/employeePermission';
 import { handleBalanceCommand, handleLeaveCommand } from '../leave/leaveCommands';
@@ -75,7 +77,12 @@ export async function handleInboundMessage(deps: ServiceDeps, message: InboundMe
   };
 
   // The Director answering a leave request (a button tap, or the reason for a rejection). Not an employee command.
+  // Declaring a day comes first, so "HOLIDAY ..." is never taken as the reason for a rejected request.
   try {
+    if (await handleDayCommand(deps.pool, message, deps.now())) {
+      await sendQueuedNotices(deps.pool, deps.wa);
+      return finish('REPLIED');
+    }
     const director = await handleDirectorMessage(deps.pool, message);
     if (director) {
       if (director === 'REPLIED') await flushOutbox(deps);

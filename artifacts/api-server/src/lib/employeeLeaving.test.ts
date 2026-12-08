@@ -27,6 +27,7 @@ test('someone who rejoins is not switched off again by their old last working da
   const state = { status: 'ACTIVE', lastDay: '2026-11-30' as string | null };
   const db = {
     query: async (sql: string, params: unknown[] = []) => {
+      if (/from service_history/.test(sql)) return { rows: [], rowCount: 0 };   // not waiting to rejoin
       if (/set last_working_day = null/.test(sql)) { const n = state.lastDay ? 1 : 0; state.lastDay = null; return { rows: [], rowCount: n }; }
       if (/update employees set status = 'INACTIVE'/.test(sql)) {
         const flip = state.status === 'ACTIVE' && state.lastDay !== null && state.lastDay < String(params[0]);

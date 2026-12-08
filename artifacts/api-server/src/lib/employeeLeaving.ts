@@ -1,4 +1,5 @@
 import type { Queryable } from './attendance/db';
+import { applyServiceEnd, awaitingRejoin } from './serviceEnd';
 
 /**
  * Someone is leaving. They stay ACTIVE (attendance, leave and payroll all keep working) until the end of their
@@ -24,6 +25,7 @@ export function validateLastDay(value: unknown, today: string): { ok: true; date
 export async function planStatusChange(q: Queryable, employeeId: number, wanted: 'ACTIVE' | 'INACTIVE', lastDay: string | null, today: string): Promise<LeavingResult> {
   try {
     if (wanted === 'ACTIVE') {
+      if (await awaitingRejoin(q, employeeId)) return { ok: false, error: 'Their service ended on 30 April. Use "Rejoin staff" on the Employees page (from 1 June).' };
       await q.query(`update employee_salary_setup set last_working_day = null where employee_id = $1 and last_working_day is not null`, [employeeId]);
       return { ok: true, status: 'ACTIVE', scheduled: false, dateKept: false };
     }
@@ -40,6 +42,8 @@ export async function planStatusChange(q: Queryable, employeeId: number, wanted:
 
 /** Run each day by the sweeper: everyone whose last working day has passed becomes inactive. Returns how many. */
 export async function deactivateLeavers(q: Queryable, today: string): Promise<number> {
+  // Everyone's service ends on 30 April; this runs once, the first time anything happens after it.
+  await applyServiceEnd(q, today);
   try {
     const r = await q.query(
       `update employees set status = 'INACTIVE' where status = 'ACTIVE'

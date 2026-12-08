@@ -1,7 +1,10 @@
 import { Link } from 'wouter';
+import { formatDay } from './holiday-helpers';
+import { serviceEndDate } from '@/lib/service-end';
+import { RejoinDialog, type RejoinInfo } from './rejoin-dialog';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, Download, Plus, Search, Settings2, UserRound } from 'lucide-react';
+import { CalendarClock, Download, Plus, Search, Settings2, UserRound, UserRoundPlus } from 'lucide-react';
 import { downloadCsv, toCsv } from '@/lib/csv';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -12,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { adminGet, formatWhatsapp, type EmployeeRow } from './api';
+import { todayIst, adminGet, formatWhatsapp, type EmployeeRow } from './api';
 import { AddEmployeeDialog, EmployeeSetupDialog } from './employee-dialogs';
 import { AssignShiftDialog } from './shift-groups-ui';
 import { errorText, keys, useCampuses, useMe, useRefresh } from './use-attendance';
@@ -30,7 +33,7 @@ export function chipMatches(chip: EmployeeChip, e: EmployeeRow): boolean {
     case 'ATTENTION': return needsAttention(e);
     case 'BANK': return e.status === 'ACTIVE' && e.bankSet === false;
     case 'WHATSAPP': return e.status === 'ACTIVE' && !e.whatsapp;
-    case 'LEAVING': return Boolean(e.lastWorkingDay);
+    case 'LEAVING': return e.status === 'ACTIVE' && Boolean(e.lastWorkingDay);
     default: return true;
   }
 }
@@ -50,6 +53,10 @@ export function EmployeesTab({ standalone = false }: { standalone?: boolean } = 
   const [assigning, setAssigning] = useState(false);
   const isDirector = useMe().data?.role === 'DIRECTOR';
   const refresh = useRefresh();
+  // Staff whose service ended on 30 April. Only the Director chooses who rejoins.
+  const [rejoining, setRejoining] = useState(false);
+  const rejoin = useQuery({ queryKey: ['attendance', 'rejoin'], queryFn: () => adminGet<RejoinInfo>('/rejoin'), enabled: isDirector, retry: false });
+  const waiting = rejoin.data?.candidates.length ?? 0;
   const toggle = (e: EmployeeRow, on: boolean) => setPicked(prev => { const next = new Map(prev); if (on) next.set(e.id, e); else next.delete(e.id); return next; });
 
   useEffect(() => {
@@ -88,6 +95,9 @@ export function EmployeesTab({ standalone = false }: { standalone?: boolean } = 
               <Button variant="ghost" onClick={() => setPicked(new Map())}>Clear ({picked.size})</Button>
               <Button variant="secondary" onClick={() => setAssigning(true)} data-testid="assign-shift"><CalendarClock className="mr-2 h-4 w-4" />Assign to shift ({picked.size})</Button>
             </>
+          )}
+          {isDirector && waiting > 0 && (
+            <Button variant="secondary" onClick={() => setRejoining(true)} data-testid="rejoin-staff"><UserRoundPlus className="mr-2 h-4 w-4" />Rejoin staff ({waiting})</Button>
           )}
           <Button variant="outline" disabled={shown.length === 0} data-testid="download-employees" onClick={() => downloadCsv('employees.csv', toCsv(
             ['Code', 'Name', 'Designation', 'Status', 'Campus', 'Shift', 'WhatsApp registered', 'Salary set', 'Bank details added', 'Last working day'],
@@ -132,7 +142,7 @@ export function EmployeesTab({ standalone = false }: { standalone?: boolean } = 
               <TableHeader>
                 <TableRow>
                   {isDirector && <TableHead className="w-10"><span className="sr-only">Choose</span></TableHead>}
-                  <TableHead>Employee</TableHead><TableHead>Campus</TableHead><TableHead>Shift</TableHead><TableHead>WhatsApp number</TableHead>
+                  <TableHead>Employee</TableHead><TableHead>Joining date</TableHead><TableHead>Service ends</TableHead><TableHead>Campus</TableHead><TableHead>Shift</TableHead><TableHead>WhatsApp number</TableHead>
                   <TableHead>Attendance</TableHead>{payrollKnown && <TableHead>Salary</TableHead>}{payrollKnown && <TableHead>Bank</TableHead>}<TableHead className="w-60" />
                 </TableRow>
               </TableHeader>
@@ -148,6 +158,14 @@ export function EmployeesTab({ standalone = false }: { standalone?: boolean } = 
                       <div className="font-medium"><Link href={`/attendance/employees/${e.id}`} className="hover:text-primary hover:underline">{e.employeeName}</Link>{e.status !== 'ACTIVE' && <Badge variant="secondary" className="ml-2">Inactive</Badge>}</div>
                       <div className="text-xs text-muted-foreground">{e.employeeCode}{e.designation ? ` · ${e.designation}` : ''}</div>
                     </TableCell>
+                    <TableCell className="whitespace-nowrap" data-testid="joining-cell">
+                      {e.joiningDate ? formatDay(e.joiningDate.slice(0, 10)) : <Badge variant="destructive" title="No joining date: no leave is credited">No joining date</Badge>}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap" data-testid="service-cell">
+                      {e.status === 'ACTIVE' ? formatDay((e.lastWorkingDay ?? serviceEndDate(todayIst(), e.joiningDate)).slice(0, 10))
+                        : e.lastWorkingDay ? <>{formatDay(e.lastWorkingDay.slice(0, 10))}{e.lastWorkingDay.slice(5, 10) === '04-30' && <Badge variant="destructive" className="ml-2">Service ended</Badge>}</>
+                          : <span className="text-muted-foreground">-</span>}
+                    </TableCell>
                     <TableCell>
                       {e.primaryCampusName ?? <Badge variant="destructive">Not set</Badge>}
                       {e.activeTemporary > 0 && <span className="ml-2 text-xs text-muted-foreground">+{e.activeTemporary} temporary</span>}
@@ -156,8 +174,8 @@ export function EmployeesTab({ standalone = false }: { standalone?: boolean } = 
                       {e.shiftName ? <>{e.shiftName}{e.shiftTemporary && <Badge variant="outline" className="ml-2">Temporary</Badge>}</> : <span className="text-muted-foreground">-</span>}
                     </TableCell>
                     <TableCell>{e.whatsapp ? <span className="tabular-nums">{formatWhatsapp(e.whatsapp)}</span> : <Badge variant="warning">Not registered</Badge>}</TableCell>
-                    <TableCell>{e.attendanceApplicable ? <Badge variant="success">On</Badge> : <Badge variant="secondary">Off</Badge>}{!e.joiningDate && <Badge variant="destructive" className="ml-1" title="No joining date: no leave is credited">No joining date</Badge>}{e.reportsDuringVacations && <Badge variant="outline" className="ml-1" title="Works during school vacations">Vacations</Badge>}</TableCell>
-                    {payrollKnown && <TableCell>{e.lastWorkingDay ? <Badge variant="warning" title="Paid up to this day, then switched off">Leaves {e.lastWorkingDay}</Badge> : e.salarySet ? <Badge variant="success">Set</Badge> : <Badge variant="destructive">Missing</Badge>}</TableCell>}
+                    <TableCell>{e.attendanceApplicable ? <Badge variant="success">On</Badge> : <Badge variant="secondary">Off</Badge>}{e.reportsDuringVacations && <Badge variant="outline" className="ml-1" title="Works during school vacations">Vacations</Badge>}</TableCell>
+                    {payrollKnown && <TableCell>{e.lastWorkingDay && e.status === 'ACTIVE' ? <Badge variant="warning" title="Paid up to this day, then switched off">Leaves {e.lastWorkingDay}</Badge> : e.salarySet ? <Badge variant="success">Set</Badge> : <Badge variant="destructive">Missing</Badge>}</TableCell>}
                     {payrollKnown && <TableCell>{e.bankSet ? <Badge variant="success">Added</Badge> : <Badge variant="destructive">Missing</Badge>}</TableCell>}
                     <TableCell>
                       <div className="flex justify-end gap-2 whitespace-nowrap">
@@ -186,6 +204,10 @@ export function EmployeesTab({ standalone = false }: { standalone?: boolean } = 
       {assigning && picked.size > 0 && (
         <AssignShiftDialog employees={[...picked.values()]} onClose={() => setAssigning(false)}
           onDone={() => { setAssigning(false); setPicked(new Map()); refresh(['attendance', 'employees'], keys.campuses); }} />
+      )}
+      {rejoining && rejoin.data && (
+        <RejoinDialog info={rejoin.data} onClose={() => setRejoining(false)}
+          onDone={() => { setRejoining(false); refresh(['attendance', 'rejoin'], ['attendance', 'employees'], keys.campuses); }} />
       )}
       {adding && <AddEmployeeDialog campuses={campuses.data ?? []} onClose={() => setAdding(false)} />}
       {editing && <EmployeeSetupDialog key={editing.id} employee={editing} campuses={campuses.data ?? []} onClose={() => setEditing(null)} />}

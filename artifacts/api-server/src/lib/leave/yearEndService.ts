@@ -62,14 +62,17 @@ async function loadLines(q: Queryable, yearId: number): Promise<YearEndLine[]> {
     leave_type_id: number; leave_type: string; balance: number;
     carry_mode: CarryMode | null; carry_limit: number | null; encash_allowed: boolean | null; encash_limit: number | null;
     o_carry_mode: CarryMode | null; o_carry_limit: number | null; o_encash: boolean | null; o_encash_limit: number | null;
+    service_rule?: boolean;
   }>(
     `select b.employee_id, e.employee_code, e.employee_name, e.status::text as status,
             b.leave_type_id, t.name as leave_type, b.balance::float8 as balance,
             p.carry_forward_mode as carry_mode, p.carry_forward_limit::float8 as carry_limit,
             p.encashment_allowed as encash_allowed, p.encashment_limit_days::float8 as encash_limit,
             a.carry_forward_override as o_carry_mode, a.carry_forward_limit_override::float8 as o_carry_limit,
-            a.encashment_override as o_encash, a.encashment_limit_override::float8 as o_encash_limit
+            a.encashment_override as o_encash, a.encashment_limit_override::float8 as o_encash_limit,
+            (y.end_date >= date '2027-01-01') as service_rule
        from leave_balances b
+       join academic_years y on y.id = b.academic_year_id
        join employees e on e.id = b.employee_id
        join leave_types t on t.id = b.leave_type_id and t.tracks_balance
        left join leave_policies p on p.leave_type_id = b.leave_type_id and p.academic_year_id = b.academic_year_id
@@ -81,7 +84,8 @@ async function loadLines(q: Queryable, yearId: number): Promise<YearEndLine[]> {
   return rows.map(r => {
     const plan: YearEndPlan = planYearEnd({
       balance: r.balance,
-      carryMode: r.o_carry_mode ?? r.carry_mode ?? 'NONE',
+      // Service ends on 30 April and rejoiners start afresh, so nothing is carried forward from 2026-27 on.
+      carryMode: r.service_rule ? 'NONE' : r.o_carry_mode ?? r.carry_mode ?? 'NONE',
       carryLimit: r.o_carry_mode ? r.o_carry_limit : r.carry_limit,
       encashAllowed: r.o_encash ?? r.encash_allowed ?? false,
       encashLimit: r.o_encash !== null ? (r.o_encash_limit ?? r.encash_limit) : r.encash_limit,

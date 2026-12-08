@@ -20,6 +20,7 @@ import { calcGet, calcKeys, useCalcMe, type BankRow, type DraftListItem, type Dr
 import { monthLabel, previousMonth, rupees } from "@/pages/payroll-calc/helpers"
 import { attentionItems, campusPeople, comingUp, greeting, PAYROLL_STEPS, payrollStepIndex, type AttentionItem, type ComingRow, type UpcomingHoliday } from "@/pages/home/home-helpers"
 import { DeclareDayDialog } from "@/pages/home/declare-day-dialog"
+import { serviceEndsThisMonth } from "@/lib/service-end"
 
 const TONE: Record<AttentionItem["tone"], string> = {
   hot: "border-red-500/50 bg-red-500/10",
@@ -284,6 +285,13 @@ export default function DashboardPage() {
           </div>
         } />
       {declaring && <DeclareDayDialog onClose={() => setDeclaring(false)} />}
+
+      {attendance.data?.role === "DIRECTOR" && serviceEndsThisMonth(todayIst()) && (
+        <div className="rounded-lg border border-amber-500/45 bg-amber-500/10 p-4 text-sm" role="status" data-testid="service-end-notice">
+          <p className="font-semibold">Service ends on 30 April for all staff.</p>
+          <p className="text-muted-foreground">From 1 May, check-in and leave requests stop. April salary is still paid. You choose who rejoins from June, on the <Link href="/employees" className="underline">Employees page</Link>.</p>
+        </div>
+      )}
 
       {(hasAttendance || hasCalc) && <AttentionStrip items={items} />}
 

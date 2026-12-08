@@ -166,6 +166,7 @@ test('employees tab shows number, campus and attendance status, and flags what i
   assert.equal((html.match(/Set up/g) ?? []).length, 2);
   assert.match(html, /Vacations/, 'works-during-vacations badge');
   assert.equal((html.match(/>No joining date</g) ?? []).length, 1, 'only the employee without a date is flagged');
+  assert.ok(html.includes('Joining date') && html.includes('10 Jun 2024'), 'the joining date is shown');
 });
 
 test('settings tab groups settings, offers the alert modes, and locks Director-only ones for others', () => {

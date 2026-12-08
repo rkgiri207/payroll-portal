@@ -24,6 +24,7 @@ import { addDays, istParts } from '../lib/attendance/time';
 import { maskPhone, toWhatsAppNumber } from '../lib/attendance/webhookSecurity';
 import { loadWhatsAppConfig } from '../lib/attendance/whatsappSender';
 import leaveAdminRouter from './leaveAdmin';
+import { listRejoinCandidates, rejoinOpen, rejoinStaff } from '../lib/serviceEnd';
 import { pickViewDate } from '../lib/attendance/viewDate';
 import { getMonthView, MAX_LOOKBACK_DAYS } from '../lib/attendance/dayViews';
 import { getEmployeeMonth } from '../lib/attendance/employeeHistory';
@@ -527,6 +528,28 @@ router.post('/dashboard/tick', handle(async (_req, res) => {
     new Promise<boolean>(resolve => setTimeout(() => resolve(false), 8000)),
   ]);
   res.json({ ok: true, ran });
+}));
+
+// ── Service ends on 30 April; the Director rejoins staff from 1 June ─────────
+router.get('/rejoin', handle(async (_req, res) => {
+  if (actorOf(res).role !== 'DIRECTOR') { res.status(403).json({ error: 'Only the Director can rejoin staff' }); return; }
+  const todayIs = today();
+  try {
+    res.json({ today: todayIs, open: rejoinOpen(todayIs), candidates: await listRejoinCandidates(db) });
+  } catch (error) {
+    if ((error as { code?: string }).code !== '42P01') throw error;
+    res.json({ today: todayIs, open: false, candidates: [] });
+  }
+}));
+
+router.post('/rejoin', handle(async (req, res) => {
+  const { role, userId } = actorOf(res);
+  if (role !== 'DIRECTOR') { res.status(403).json({ error: 'Only the Director can rejoin staff' }); return; }
+  const given = (req.body as { items?: unknown } | undefined)?.items;
+  const items = (Array.isArray(given) ? given : []).map(i => ({ employeeId: Number((i as { employeeId?: unknown })?.employeeId), date: String((i as { date?: unknown })?.date ?? '') }));
+  const result = await rejoinStaff(db, { items, today: today(), userId });
+  if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+  res.json(result);
 }));
 
 /** Each day of a month: expected, present, late, unmarked and on leave, for the month-at-a-glance view. */

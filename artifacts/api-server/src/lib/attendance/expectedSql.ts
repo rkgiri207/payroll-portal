@@ -45,7 +45,8 @@ export const forDays = (sql: string, dateColumn: string, weekdayColumn: string):
 
 /** Active, applicable, assigned, and the day is a working day at their campus. Leave is not considered here. */
 export const EXPECTED_BASE = `
-  ae.attendance_applicable and e.status = 'ACTIVE'
+  ae.attendance_applicable
+  and (e.status = 'ACTIVE' or exists (select 1 from employee_salary_setup lw where lw.employee_id = e.id and lw.last_working_day >= $1::date))
   and a.start_date <= $1::date and (a.end_date is null or a.end_date >= $1::date)
   and (${SPECIAL_WORKING_DAY}
        or (exists (select 1 from campus_shifts s

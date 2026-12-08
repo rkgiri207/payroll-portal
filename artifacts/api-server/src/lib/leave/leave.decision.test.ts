@@ -15,7 +15,7 @@ function build(opts: { status?: string; balance?: number; rule?: string; deducti
     .on(/from leave_requests where id = \$1 for update/, { rows: [row({ status: opts.status ?? 'PENDING' })] })
     .on(/leave_balances/, { rows: [{ balance: opts.balance ?? 2 }] })
     .on(/from leave_types t left join leave_policies/, { rows: [{ name: 'Casual Leave', tracks_balance: true, insufficient_balance: opts.rule ?? 'LOP' }] })
-    .on(/entry_type = 'DEDUCTION'/, { rows: opts.deduction === null ? [] : [{ amount: opts.deduction ?? 2 }] });
+    .on(/entry_type in \('DEDUCTION', 'REVERSAL'\)/, { rows: opts.deduction === null ? [] : [{ amount: opts.deduction ?? 2 }] });
   return { db, pool: db.asPool() };
 }
 const inserts = (db: FakeDb) => db.where(/insert into leave_ledger/);

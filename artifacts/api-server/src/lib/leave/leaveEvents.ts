@@ -2,7 +2,7 @@ import { flushOutbox } from '../attendance/attendanceService';
 import type { PoolLike } from '../attendance/db';
 import { loadSettings } from '../attendance/settings';
 import { loadWhatsAppConfig } from '../attendance/whatsappSender';
-import { notifyDirectorOfLeave, notifyEmployeeOfConversion, notifyEmployeeOfDecision, queueLeaveReply } from './leaveNotifications';
+import { notifyDirectorOfLeave, notifyEmployeeOfConversion, notifyEmployeeOfDecision, notifyEmployeeOfTypeChange, queueLeaveReply } from './leaveNotifications';
 import { notifyDirectorOfPermission, notifyEmployeeOfPermissionDecision } from './permissionNotifications';
 import { getPermissionItem } from './permissionStore';
 import { getRequestItem } from './requestQueries';
@@ -38,6 +38,14 @@ export async function onLeaveConverted(pool: PoolLike, requestId: string, extraD
   const item = await getRequestItem(pool, requestId);
   if (!item) return;
   await notifyEmployeeOfConversion(pool, await loadSettings(pool), item, extraDays);
+  await flushOutbox(deps(pool));
+}
+
+/** The Director changed the leave type: tell the employee. */
+export async function onLeaveTypeChanged(pool: PoolLike, requestId: string, fromName: string, changeNumber: number): Promise<void> {
+  const item = await getRequestItem(pool, requestId);
+  if (!item) return;
+  await notifyEmployeeOfTypeChange(pool, await loadSettings(pool), item, fromName, changeNumber);
   await flushOutbox(deps(pool));
 }
 

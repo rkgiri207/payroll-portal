@@ -32,15 +32,10 @@ export type Recalculation =
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-/** What recalculating an approved leave with days without pay would do, or why it cannot. */
-export async function planRecalculation(
-  q: Queryable, r: LeaveFacts & { paidDays: number; lopDays: number },
-): Promise<Recalculation> {
-  const no = (why: string): Recalculation => ({ possible: false, why });
-  const type = await q.query<{ name: string; tracks_balance: boolean }>('select name, tracks_balance from leave_types where id = $1', [r.leaveTypeId]);
-  if (!type.rows[0]?.tracks_balance) return no(`${type.rows[0]?.name ?? 'This leave type'} is always without pay`);
+/** Why an existing leave's cost can no longer be touched: its year is closed or its month is paid. */
+export async function changeBlock(q: Queryable, r: Pick<LeaveFacts, 'academicYearId' | 'startDate' | 'endDate'>): Promise<string | null> {
   const closed = await q.query('select 1 from leave_year_closures where academic_year_id = $1', [r.academicYearId]);
-  if (closed.rows.length > 0) return no('The leave year is closed');
+  if (closed.rows.length > 0) return 'The leave year is closed';
   const run = await q.query<{ payroll_month: number }>(
     `select payroll_month from payroll_runs
       where status <> 'CANCELLED' and make_date(payroll_year, payroll_month, 1)
@@ -48,7 +43,18 @@ export async function planRecalculation(
       order by payroll_year, payroll_month limit 1`,
     [r.startDate, r.endDate],
   );
-  if (run.rows[0]) return no(`${MONTHS[run.rows[0].payroll_month - 1]} payroll is finalised`);
+  return run.rows[0] ? `${MONTHS[run.rows[0].payroll_month - 1]} payroll is finalised` : null;
+}
+
+/** What recalculating an approved leave with days without pay would do, or why it cannot. */
+export async function planRecalculation(
+  q: Queryable, r: LeaveFacts & { paidDays: number; lopDays: number },
+): Promise<Recalculation> {
+  const no = (why: string): Recalculation => ({ possible: false, why });
+  const type = await q.query<{ name: string; tracks_balance: boolean }>('select name, tracks_balance from leave_types where id = $1', [r.leaveTypeId]);
+  if (!type.rows[0]?.tracks_balance) return no(`${type.rows[0]?.name ?? 'This leave type'} is always without pay`);
+  const blocked = await changeBlock(q, r);
+  if (blocked) return no(blocked);
 
   const { balance, usable } = await balancesFor(q, r);
   const extraDays = round2(Math.min(r.lopDays, Math.max(usable, 0)));

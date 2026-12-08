@@ -128,9 +128,10 @@ export async function cancelLeave(
 
     if (request.status === 'APPROVED') {
       await lockBalance(q, request);
-      // Reverse exactly what was deducted, once. The ledger's unique index also guards against a second reversal.
+      // Return what is still deducted from this leave type, once. A unique index also guards against a second cancellation.
       const { rows } = await q.query<{ amount: number }>(
-        `select coalesce(sum(-amount), 0)::float8 as amount from leave_ledger where request_id = $1 and entry_type = 'DEDUCTION'`, [request.id],
+        `select coalesce(sum(-amount), 0)::float8 as amount from leave_ledger
+          where request_id = $1 and leave_type_id = $2 and entry_type in ('DEDUCTION', 'REVERSAL')`, [request.id, request.leaveTypeId],
       );
       if (rows[0] && rows[0].amount > 0) {
         await q.query(

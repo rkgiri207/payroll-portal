@@ -15,6 +15,14 @@ export interface LeaveRequest {
   ifApproved?: RequestDetail['ifApproved'];
   /** Approved with days without pay only: whether they can now be paid. */
   recalculation?: Recalculation;
+  /** Pending and approved only: the available paid leave, and whether the type may be changed. */
+  changeState?: { available: number; canChange: boolean; why: string | null };
+  /** The latest change of leave type, if there was one. */
+  typeChange?: { from: string; to: string; at: string; reason: string };
+}
+
+export interface TypeOption {
+  typeId: number; name: string; tracksBalance: boolean; balance: number; paidDays: number; lopDays: number; balanceAfter: number; why: string | null;
 }
 
 export type Recalculation =

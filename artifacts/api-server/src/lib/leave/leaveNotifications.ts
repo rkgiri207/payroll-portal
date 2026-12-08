@@ -88,6 +88,25 @@ export async function notifyEmployeeOfConversion(
   });
 }
 
+/** Tell the employee the leave type was changed, using the approved decision template. */
+export async function notifyEmployeeOfTypeChange(
+  q: Queryable, settings: AttendanceSettings, r: RequestListItem, fromName: string, changeNumber: number,
+): Promise<string | null> {
+  const whatsapp = await employeeWhatsapp(q, r.employeeId);
+  if (!whatsapp || (r.status !== 'APPROVED' && r.status !== 'PENDING')) return null;
+  const cost = r.lopDays <= 0 ? 'All days are paid.' : r.lopDays >= r.totalDays ? 'These days are without pay.' : `${days(r.lopDays)} without pay.`;
+  const details = r.status === 'APPROVED'
+    ? `The leave type was changed from ${fromName}. ${cost}`
+    : `It was changed from ${fromName} and is waiting for a decision.`;
+  return enqueueMessage(q, {
+    recipientType: 'EMPLOYEE', recipientE164: whatsapp, employeeId: r.employeeId, kind: 'LEAVE_DECISION', deliveryMode: 'TEMPLATE',
+    templateName: settings.leaveTemplates.leaveDecision || LEAVE_TEMPLATES.leaveDecision.defaultName,
+    templateLanguage: settings.templateLanguage,
+    payload: { params: buildLeaveParams('leaveDecision', [r.leaveTypeName, dayRangeText(r), r.status === 'APPROVED' ? 'approved' : 'updated', details]) },
+    idempotencyKey: `leave-type:${r.id}:${changeNumber}`,
+  });
+}
+
 /** A free-text reply to an employee, for example "that date is full". Sent inside their 24-hour window. */
 export async function queueLeaveReply(q: Queryable, employeeId: number, body: string, key: string): Promise<string | null> {
   const whatsapp = await employeeWhatsapp(q, employeeId);

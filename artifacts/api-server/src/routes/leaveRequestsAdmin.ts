@@ -8,7 +8,8 @@ import { istParts } from '../lib/attendance/time';
 import type { DayMode } from '../lib/leave/leaveEvaluate';
 import { approveLeave, cancelLeave, decisionText, rejectLeave, suggestedSplit, type DecisionResult } from '../lib/leave/decisionService';
 import { planRecalculation, recalculateLeave } from '../lib/leave/recalculate';
-import { onLeaveConverted, onLeaveDecided, onLeaveSubmitted } from '../lib/leave/leaveEvents';
+import { changeLeaveType, changeState, latestTypeChanges, typeOptions } from '../lib/leave/changeType';
+import { onLeaveConverted, onLeaveDecided, onLeaveSubmitted, onLeaveTypeChanged } from '../lib/leave/leaveEvents';
 import { capReachedText, previewLeave, submitLeaveRequest } from '../lib/leave/leaveService';
 import { toRequest, REQUEST_COLUMNS, type LeaveStatus } from '../lib/leave/leaveRequestStore';
 import { countByStatus, getRequestItem, listRequestDays, listRequests } from '../lib/leave/requestQueries';
@@ -113,12 +114,18 @@ router.get('/requests', handle(async (req, res) => {
     countByStatus(db, academicYearId),
   ]);
   // Each pending request shows what approving it now would cost; approved days without pay show whether they can be paid.
+  const changes = await latestTypeChanges(db, requests.map(r => r.id));
   const shown = await Promise.all(requests.map(async item => {
+    const typeChange = changes.get(item.id);
     if (item.status === 'PENDING') {
       const { rows } = await db.query<Parameters<typeof toRequest>[0]>(`select ${REQUEST_COLUMNS} from leave_requests where id = $1`, [item.id]);
-      return rows[0] ? { ...item, ifApproved: await suggestedSplit(db, toRequest(rows[0])) } : item;
+      return rows[0] ? { ...item, typeChange, ifApproved: await suggestedSplit(db, toRequest(rows[0])), changeState: await changeState(db, item) } : item;
     }
-    return item.status === 'APPROVED' && item.lopDays > 0 ? { ...item, recalculation: await planRecalculation(db, item) } : item;
+    if (item.status !== 'APPROVED') return { ...item, typeChange };
+    return {
+      ...item, typeChange, changeState: await changeState(db, item),
+      ...(item.lopDays > 0 ? { recalculation: await planRecalculation(db, item) } : {}),
+    };
   }));
   res.json({ requests: shown, counts });
 }));
@@ -151,6 +158,28 @@ async function finish(req: Request, res: Response, result: DecisionResult, actio
 }
 
 const typeNameOf = async (id: string) => (await getRequestItem(db, id))?.leaveTypeName ?? 'Leave';
+
+/** The leave types this request could become, with what each would cost. */
+router.get('/requests/:id/type-options', handle(async (req, res) => {
+  if (actorOf(res).role !== 'DIRECTOR') return bad(res, 'Only the Director can change the leave type', 403);
+  const id = String(req.params.id);
+  const item = /^[0-9a-f-]{36}$/.test(id) ? await getRequestItem(db, id) : null;
+  if (!item) return bad(res, 'Leave request not found', 404);
+  res.json({ options: await typeOptions(db, item) });
+}));
+
+router.post('/requests/:id/change-type', handle(async (req, res) => {
+  const { userId, role } = actorOf(res);
+  if (role !== 'DIRECTOR') return bad(res, 'Only the Director can change the leave type', 403);
+  const id = String(req.params.id);
+  const leaveTypeId = toId(req.body?.leaveTypeId);
+  if (!/^[0-9a-f-]{36}$/.test(id)) return bad(res, 'Leave request not found', 404);
+  if (!leaveTypeId) return bad(res, 'Choose a leave type');
+  const outcome = await changeLeaveType(db, { requestId: id, leaveTypeId, reason: req.body?.reason, userId });
+  if (!outcome.ok) return bad(res, outcome.message, outcome.code === 'NOT_FOUND' ? 404 : outcome.code === 'INVALID_INPUT' ? 400 : 409, { code: outcome.code });
+  await safely(req, () => onLeaveTypeChanged(db, id, outcome.fromName, outcome.changeNumber));
+  res.json(outcome);
+}));
 
 /** Turn days without pay into paid days after a balance was credited. Only the Director. */
 router.post('/requests/:id/recalculate', handle(async (req, res) => {

@@ -28,6 +28,30 @@ function defaultYearId(years: { id: number; startDate: string; endDate: string }
 
 export const availableText = (days: number): string => `Available paid leave: ${days} ${days === 1 ? 'day' : 'days'}`;
 
+const paidDaysText = (days: number): string => `${days} paid ${days === 1 ? 'day' : 'days'}`;
+
+/** The lines under the cost: what earlier requests leave for this one, and what this one leaves. */
+function ForecastLines({ r }: { r: LeaveRequest }) {
+  const f = r.forecast;
+  if (!f) return null;
+  const now = r.ifApproved?.ok ? r.ifApproved : null;
+  const earlier = f.earlierDays > 0 && f.earlierDate !== null;
+  const differs = earlier && f.paidDays !== null && now !== null && f.paidDays !== now.paidDays;
+  const date = earlier ? requestDates({ startDate: f.earlierDate!, endDate: f.earlierDate!, dayMode: 'FULL' }) : '';
+  return (
+    <>
+      {differs && <p className="text-sm text-amber-600 dark:text-amber-400">{`If earlier requests are approved first: ${f.paidDays} paid, ${f.lopDays} without pay`}</p>}
+      {f.leftAfter !== null && <p className="text-sm text-muted-foreground">{`After this one: ${paidDaysText(f.leftAfter)} left`}</p>}
+      {earlier && f.suggestion && (
+        <div className="rounded-md border border-primary/50 bg-primary/10 p-3 text-sm" data-testid="forecast-suggestion">
+          <p className="font-medium">{`${paidDaysText(f.remaining)} would still be left after the request up to ${date}`}</p>
+          <p className="text-muted-foreground">{`Changed to ${f.suggestion.typeName}, this one would be ${f.suggestion.paidDays} paid, ${f.suggestion.lopDays} without pay. Nothing changes unless you press Change leave type.`}</p>
+        </div>
+      )}
+    </>
+  );
+}
+
 type CardAction = DecisionMode | 'recalculate' | 'change-type';
 
 export function RequestCard({ r, isDirector, onAct }: { r: LeaveRequest; isDirector: boolean; onAct(mode: CardAction): void }) {
@@ -49,6 +73,7 @@ export function RequestCard({ r, isDirector, onAct }: { r: LeaveRequest; isDirec
             <Badge variant={r.status === 'APPROVED' ? 'success' : r.status === 'PENDING' ? 'warning' : r.status === 'REJECTED' ? 'destructive' : 'outline'}>{STATUS_SHORT[r.status]}</Badge>
           </div>
             {r.changeState && <Badge variant="outline" data-testid="available-paid-leave">{availableText(r.changeState.available)}</Badge>}
+            {r.forecast && r.forecast.earlierDays > 0 && <Badge variant="warning" data-testid="after-earlier">{`After earlier requests: ${r.forecast.remaining} ${r.forecast.remaining === 1 ? 'day' : 'days'}`}</Badge>}
           </div>
         </div>
         {r.status === 'PENDING' && r.ifApproved?.ok ? (
@@ -59,6 +84,7 @@ export function RequestCard({ r, isDirector, onAct }: { r: LeaveRequest; isDirec
         ) : (
           <p className="text-sm"><span className="text-muted-foreground">Cost:</span> {requestCost(r)} <span className="text-muted-foreground">· {r.academicYearLabel}</span></p>
         )}
+        <ForecastLines r={r} />
         {r.status === 'PENDING' && r.ifApproved && !r.ifApproved.ok && <p className="text-sm text-destructive">{r.ifApproved.message}</p>}
         {r.recalculation && !r.recalculation.possible && <p className="text-xs text-muted-foreground">{`Cannot be changed to paid leave: ${r.recalculation.why}.`}</p>}
         {r.changeState && !r.changeState.canChange && isDirector && <p className="text-xs text-muted-foreground">{r.changeState.why}</p>}

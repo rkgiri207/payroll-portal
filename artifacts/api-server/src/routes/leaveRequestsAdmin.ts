@@ -8,6 +8,7 @@ import { istParts } from '../lib/attendance/time';
 import type { DayMode } from '../lib/leave/leaveEvaluate';
 import { approveLeave, cancelLeave, decisionText, rejectLeave, suggestedSplit, type DecisionResult } from '../lib/leave/decisionService';
 import { planRecalculation, recalculateLeave } from '../lib/leave/recalculate';
+import { loadForecast, type Forecast } from '../lib/leave/forecast';
 import { changeLeaveType, changeState, latestTypeChanges, typeOptions } from '../lib/leave/changeType';
 import { onLeaveConverted, onLeaveDecided, onLeaveSubmitted, onLeaveTypeChanged } from '../lib/leave/leaveEvents';
 import { capReachedText, previewLeave, submitLeaveRequest } from '../lib/leave/leaveService';
@@ -115,11 +116,18 @@ router.get('/requests', handle(async (req, res) => {
   ]);
   // Each pending request shows what approving it now would cost; approved days without pay show whether they can be paid.
   const changes = await latestTypeChanges(db, requests.map(r => r.id));
+  // One running balance per person and year, worked out once however many of their requests are shown.
+  const forecasts = new Map<string, Promise<Map<string, Forecast>>>();
+  const forecastOf = async (item: { id: string; employeeId: number; academicYearId: number }) => {
+    const key = `${item.employeeId}:${item.academicYearId}`;
+    if (!forecasts.has(key)) forecasts.set(key, loadForecast(db, item.employeeId, item.academicYearId));
+    return (await forecasts.get(key)!).get(item.id);
+  };
   const shown = await Promise.all(requests.map(async item => {
     const typeChange = changes.get(item.id);
     if (item.status === 'PENDING') {
       const { rows } = await db.query<Parameters<typeof toRequest>[0]>(`select ${REQUEST_COLUMNS} from leave_requests where id = $1`, [item.id]);
-      return rows[0] ? { ...item, typeChange, ifApproved: await suggestedSplit(db, toRequest(rows[0])), changeState: await changeState(db, item) } : item;
+      return rows[0] ? { ...item, typeChange, ifApproved: await suggestedSplit(db, toRequest(rows[0])), changeState: await changeState(db, item), forecast: await forecastOf(item) } : item;
     }
     if (item.status !== 'APPROVED') return { ...item, typeChange };
     return {

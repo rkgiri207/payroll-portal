@@ -17,6 +17,11 @@ export interface LeaveRequest {
   recalculation?: Recalculation;
   /** Pending and approved only: the available paid leave, and whether the type may be changed. */
   changeState?: { available: number; canChange: boolean; why: string | null };
+  /** Pending only: the running balance after this person's earlier pending requests. */
+  forecast?: {
+    earlierDays: number; earlierDate: string | null; remaining: number; leftAfter: number | null;
+    paidDays: number | null; lopDays: number | null; suggestion: { typeName: string; paidDays: number; lopDays: number } | null;
+  };
   /** The latest change of leave type, if there was one. */
   typeChange?: { from: string; to: string; at: string; reason: string };
 }

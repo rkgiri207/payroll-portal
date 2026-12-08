@@ -43,3 +43,14 @@ test('the confirmation compares now with after', () => {
   assert.equal(optionText(option), 'Casual Leave (available: 1.5 days)');
   assert.equal(optionText({ name: 'Unpaid Leave', tracksBalance: false, balance: 0 }), 'Unpaid Leave (without pay)');
 });
+
+test('a pending card shows what earlier requests leave for it', () => {
+  const html = card(request({
+    status: 'PENDING', totalDays: 2, lopDays: 2, ifApproved: { ok: true, paidDays: 0, lopDays: 2, balance: 0 },
+    forecast: { earlierDays: 1, earlierDate: '2026-12-14', remaining: 1, leftAfter: null, paidDays: null, lopDays: null, suggestion: { typeName: 'Paid Leave', paidDays: 1, lopDays: 1 } },
+  }));
+  assert.match(html, /After earlier requests: 1 day</);
+  assert.match(html, /1 paid day would still be left/);
+  assert.match(html, /Changed to Paid Leave, this one would be 1 paid, 1 without pay/);
+  assert.doesNotMatch(card(request({ status: 'PENDING' })), /After earlier requests/);
+});

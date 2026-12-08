@@ -12,7 +12,8 @@ import { loadForecast, type Forecast } from '../lib/leave/forecast';
 import { changeLeaveType, changeState, latestTypeChanges, typeOptions } from '../lib/leave/changeType';
 import { onLeaveConverted, onLeaveDecided, onLeaveSubmitted, onLeaveTypeChanged } from '../lib/leave/leaveEvents';
 import { capReachedText, previewLeave, submitLeaveRequest } from '../lib/leave/leaveService';
-import { toRequest, REQUEST_COLUMNS, type LeaveStatus } from '../lib/leave/leaveRequestStore';
+import { getLeaveCap, toRequest, REQUEST_COLUMNS, type LeaveStatus } from '../lib/leave/leaveRequestStore';
+import { fullDays, overLimitReasons } from '../lib/leave/overLimit';
 import { countByStatus, getRequestItem, listRequestDays, listRequests } from '../lib/leave/requestQueries';
 
 /**
@@ -68,17 +69,33 @@ router.post('/requests/preview', handle(async (req, res) => {
   res.json(result);
 }));
 
-/** Enter leave on an employee's behalf. It stays pending until the Director decides. */
-router.post('/requests', handle(async (req, res) => {
-  const { userId } = actorOf(res);
+/** Which of the requested dates already have as many people on leave as the campus allows, and who. */
+router.post('/requests/full-dates', handle(async (req, res) => {
   const input = readRequest(req.body);
   if (!input.ok) return bad(res, input.error);
+  const cap = await getLeaveCap(db);
+  const result = await previewLeave(db, { ...input.value, today: istParts(new Date()).workDate, byAdmin: true });
+  res.json({ cap, full: result.ok ? await fullDays(db, result.plan.days, cap) : [] });
+}));
+
+/** Enter leave on an employee's behalf. It stays pending until the Director decides. */
+router.post('/requests', handle(async (req, res) => {
+  const { userId, role } = actorOf(res);
+  const input = readRequest(req.body);
+  if (!input.ok) return bad(res, input.error);
+  let overLimit: { userId: number; reason: string } | undefined;
+  if (req.body?.overLimit === true) {
+    if (role !== 'DIRECTOR') return bad(res, 'Only the Director can allow leave over the limit', 403);
+    const why = typeof req.body.overLimitReason === 'string' ? req.body.overLimitReason.trim().replace(/\s+/g, ' ') : '';
+    if (why === '' || why.length > 500) return bad(res, 'Say why this is allowed over the limit, in at most 500 characters');
+    overLimit = { userId, reason: why };
+  }
   const key = typeof req.body?.idempotencyKey === 'string' && req.body.idempotencyKey.length <= 100
     ? `manual:${req.body.idempotencyKey}` : undefined;
 
   const result = await submitLeaveRequest(db, {
     ...input.value, reason: req.body?.reason, submittedVia: 'MANUAL', enteredByUserId: userId,
-    idempotencyKey: key, today: istParts(new Date()).workDate,
+    idempotencyKey: key, today: istParts(new Date()).workDate, overLimit,
   });
 
   if (result.status === 'REFUSED') {
@@ -116,6 +133,7 @@ router.get('/requests', handle(async (req, res) => {
   ]);
   // Each pending request shows what approving it now would cost; approved days without pay show whether they can be paid.
   const changes = await latestTypeChanges(db, requests.map(r => r.id));
+  const overLimits = await overLimitReasons(db, requests.map(r => r.id));
   // One running balance per person and year, worked out once however many of their requests are shown.
   const forecasts = new Map<string, Promise<Map<string, Forecast>>>();
   const forecastOf = async (item: { id: string; employeeId: number; academicYearId: number }) => {
@@ -135,7 +153,7 @@ router.get('/requests', handle(async (req, res) => {
       ...(item.lopDays > 0 ? { recalculation: await planRecalculation(db, item) } : {}),
     };
   }));
-  res.json({ requests: shown, counts });
+  res.json({ requests: shown.map(item => ({ ...item, overLimit: overLimits.get(item.id) })), counts });
 }));
 
 /** One request with its days and what approving it would do right now. */

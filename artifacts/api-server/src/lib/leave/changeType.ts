@@ -61,20 +61,20 @@ export async function typeOptions(q: Queryable, r: Request): Promise<TypeOption[
   return out;
 }
 
-export interface TypeChange { from: string; to: string; at: string; reason: string }
+export interface TypeChange { from: string; to: string; at: string; reason: string; /** Paid days were used automatically on approval. */ auto: boolean }
 
-/** The latest change of type for each of these requests, from the audit log. */
+/** The latest change of type for each of these requests, by the Director or on approval, from the audit log. */
 export async function latestTypeChanges(q: Queryable, ids: string[]): Promise<Map<string, TypeChange>> {
   if (ids.length === 0) return new Map();
-  const { rows } = await q.query<{ entity_id: string; at: string; from_type: string; to_type: string; reason: string }>(
-    `select distinct on (entity_id) entity_id, to_char(at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as at,
+  const { rows } = await q.query<{ entity_id: string; action: string; at: string; from_type: string; to_type: string; reason: string | null }>(
+    `select distinct on (entity_id) entity_id, action, to_char(at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as at,
             old_value ->> 'type' as from_type, new_value ->> 'type' as to_type, reason
        from attendance_audit_log
-      where entity_type = 'leave_request' and action = 'LEAVE_TYPE_CHANGED' and entity_id = any($1::text[])
+      where entity_type = 'leave_request' and action in ('LEAVE_TYPE_CHANGED', 'LEAVE_PAID_DAYS_USED') and entity_id = any($1::text[])
       order by entity_id, id desc`,
     [ids],
   );
-  return new Map(rows.map(r => [r.entity_id, { from: r.from_type, to: r.to_type, at: r.at, reason: r.reason }]));
+  return new Map(rows.map(r => [r.entity_id, { from: r.from_type, to: r.to_type, at: r.at, reason: r.reason ?? '', auto: r.action === 'LEAVE_PAID_DAYS_USED' }]));
 }
 
 export type ChangeOutcome =

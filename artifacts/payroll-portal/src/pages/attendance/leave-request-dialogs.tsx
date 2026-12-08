@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -9,9 +9,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
-import { adminGet, adminPost, type EmployeeRow } from './api';
+import { adminGet, adminPost, ApiError, type EmployeeRow } from './api';
 import { useLeaveTypes } from './leave-policy-api';
-import { requestKeys, useRequestDetail, type DayMode, type LeaveRequest, type Preview } from './leave-requests-api';
+import { requestKeys, useRequestDetail, type DayMode, type FullDates, type LeaveRequest, type Preview } from './leave-requests-api';
 import { cancelNeedsReason, DAY_MODE_LABELS, missingForCheck, requestDates } from './request-helpers';
 import { errorText, useRefresh } from './use-attendance';
 
@@ -97,8 +97,9 @@ export function DecisionDialog({ request, mode, onClose }: { request: LeaveReque
               <p className="font-medium">If you approve now</p>
               <p>{request.totalDays} day{request.totalDays === 1 ? '' : 's'}: <strong>{approval.paidDays} paid</strong>
                 {approval.lopDays > 0 && <>, <strong className="text-destructive">{approval.lopDays} without pay (loss of pay)</strong></>}.</p>
+              {approval.paidFrom && <p>{`Available paid leave is used first, so it will be saved as ${approval.paidFrom.name}.`}</p>}
               <p className="text-xs text-muted-foreground">
-                Balance now {approval.balance} day{approval.balance === 1 ? '' : 's'}; it will be {Math.max(approval.balance - approval.paidDays, 0)} after approval.
+                {approval.paidFrom ? `${approval.paidFrom.name} balance` : 'Balance'} now {approval.balance} day{approval.balance === 1 ? '' : 's'}; it will be {Math.max(approval.balance - approval.paidDays, 0)} after approval.
                 The split is fixed at the moment you approve.
                 {approval.usable !== undefined && approval.usable < approval.balance ? ` Only ${Math.max(approval.usable, 0)} of these days were credited by the month of this leave.` : ''}
               </p>
@@ -135,8 +136,39 @@ export function DecisionDialog({ request, mode, onClose }: { request: LeaveReque
   );
 }
 
+/** The warning for dates that are already full. Only the Director gets the tick box. */
+export function OverLimitBox({ info, isDirector, allow, why, onAllow, onWhy }: {
+  info: FullDates; isDirector: boolean; allow: boolean; why: string; onAllow(v: boolean): void; onWhy(v: string): void;
+}) {
+  if (info.full.length === 0) return null;
+  return (
+    <div className="space-y-2 rounded-md border border-amber-500/60 bg-amber-500/10 p-3 text-sm" data-testid="over-limit">
+      {info.full.map(day => (
+        <div key={`${day.date}:${day.campusName}`}>
+          <p className="font-medium text-amber-600 dark:text-amber-400">{`${requestDates({ startDate: day.date, endDate: day.date, dayMode: 'FULL' })} already has ${day.people.length} ${day.people.length === 1 ? 'person' : 'people'} on leave at ${day.campusName} (limit ${info.cap})`}</p>
+          <p className="text-muted-foreground">{day.people.map(x => `${x.name} (${x.status === 'APPROVED' ? 'approved' : 'pending'})`).join(', ')}</p>
+        </div>
+      ))}
+      {isDirector ? (
+        <>
+          <label className="flex items-center gap-2 font-medium">
+            <input type="checkbox" className="h-4 w-4" checked={allow} onChange={e => onAllow(e.target.checked)} />
+            Allow over the limit
+          </label>
+          {allow && (
+            <div className="space-y-1.5">
+              <Label htmlFor="entry-over-why">Why is this allowed?</Label>
+              <Input id="entry-over-why" maxLength={500} value={why} onChange={e => onWhy(e.target.value)} />
+            </div>
+          )}
+        </>
+      ) : <p className="text-muted-foreground">Only the Director can allow leave over the limit.</p>}
+    </div>
+  );
+}
+
 /** Enter leave for an employee, for example a past date. It still waits for the Director's decision. */
-export function EntryDialog({ onClose }: { onClose(): void }) {
+export function EntryDialog({ isDirector, onClose }: { isDirector: boolean; onClose(): void }) {
   const { toast } = useToast();
   const refresh = useRefresh();
   const types = useLeaveTypes();
@@ -146,7 +178,9 @@ export function EntryDialog({ onClose }: { onClose(): void }) {
   const [form, setForm] = useState({ leaveTypeId: '', startDate: '', endDate: '', dayMode: 'FULL' as DayMode, reason: '' });
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const key = useMemo(() => crypto.randomUUID(), []);          // one key per dialog, so a double click saves once
+  const [key, setKey] = useState(() => crypto.randomUUID());   // one key per attempt, so a double click saves once
+  const [allow, setAllow] = useState(false);
+  const [why, setWhy] = useState('');
 
   const matches = useQuery({
     queryKey: ['leave', 'entry-employees', search],
@@ -161,7 +195,16 @@ export function EntryDialog({ onClose }: { onClose(): void }) {
   });
   const ready = employee !== null && form.leaveTypeId !== '' && form.startDate !== '';
   const missing = missingForCheck(employee !== null, form.leaveTypeId !== '', form.startDate !== '');
-  const changed = (patch: Partial<typeof form>) => { setForm(f => ({ ...f, ...patch })); setPreview(null); setError(null); };
+  const changed = (patch: Partial<typeof form>) => { setForm(f => ({ ...f, ...patch })); setPreview(null); setError(null); setAllow(false); };
+
+  // Looked up as soon as the days are chosen, so the warning shows before anything is saved.
+  const full = useQuery({
+    queryKey: ['leave', 'entry-full', employee?.id, form.leaveTypeId, form.startDate, form.endDate, form.dayMode],
+    queryFn: () => adminPost<FullDates>('/leave/requests/full-dates', body()),
+    enabled: ready,
+    retry: false,
+  });
+  const over = isDirector && allow && (full.data?.full.length ?? 0) > 0;
 
   const check = useMutation({
     mutationFn: () => adminPost<Preview>('/leave/requests/preview', body()),
@@ -169,13 +212,17 @@ export function EntryDialog({ onClose }: { onClose(): void }) {
     onError: e => { setPreview(null); setError(errorText(e)); },
   });
   const save = useMutation({
-    mutationFn: () => adminPost('/leave/requests', { ...body(), reason: form.reason, idempotencyKey: key }),
+    mutationFn: () => adminPost('/leave/requests', { ...body(), reason: form.reason, idempotencyKey: key, ...(over ? { overLimit: true, overLimitReason: why } : {}) }),
     onSuccess: () => {
       refresh(requestKeys.all);
       toast({ title: 'Leave entered', description: `${employee?.employeeName}: waiting for the Director's decision.` });
       onClose();
     },
-    onError: e => setError(errorText(e)),
+    onError: e => {
+      setError(errorText(e));
+      // A declined request keeps its key, so the next attempt needs a new one.
+      if (e instanceof ApiError && e.status === 409) { setKey(crypto.randomUUID()); refresh(requestKeys.all); void full.refetch(); }
+    },
   });
 
   return (
@@ -191,7 +238,7 @@ export function EntryDialog({ onClose }: { onClose(): void }) {
             {employee ? (
               <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
                 <span>{employee.employeeName} <span className="text-muted-foreground">({employee.employeeCode})</span></span>
-                <Button size="sm" variant="ghost" onClick={() => { setEmployee(null); setPreview(null); }}>Change</Button>
+                <Button size="sm" variant="ghost" onClick={() => { setEmployee(null); setPreview(null); setAllow(false); }}>Change</Button>
               </div>
             ) : (
               <>
@@ -254,13 +301,14 @@ export function EntryDialog({ onClose }: { onClose(): void }) {
               </AlertDescription>
             </Alert>
           )}
+          {ready && full.data && <OverLimitBox info={full.data} isDirector={isDirector} allow={allow} why={why} onAllow={setAllow} onWhy={setWhy} />}
           {error && <Alert variant="destructive"><AlertDescription className="whitespace-pre-line">{error}</AlertDescription></Alert>}
         </div>
         {!ready && <p className="text-sm text-muted-foreground" data-testid="check-hint">To check the days, choose {missing}.</p>}
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button variant="secondary" disabled={!ready || check.isPending} onClick={() => check.mutate()}>{check.isPending ? 'Checking…' : 'Check the days'}</Button>
-          <Button disabled={!ready || form.reason.trim() === '' || save.isPending} onClick={() => { setError(null); save.mutate(); }}>{save.isPending ? 'Saving…' : 'Enter leave'}</Button>
+          <Button disabled={!ready || form.reason.trim() === '' || (over && why.trim() === '') || save.isPending} onClick={() => { setError(null); save.mutate(); }}>{save.isPending ? 'Saving…' : 'Enter leave'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { pgCode, PG_UNIQUE_VIOLATION } from '../attendance/adminAccess';
+import { writeAudit } from '../attendance/auditStore';
 import { withTransaction, type PoolLike } from '../attendance/db';
 import { cleanReason, evaluateLeave, niceDay, type DayMode, type EvalResult, type LeavePlan } from './leaveEvaluate';
 import { loadLeaveFacts } from './leaveLoader';
@@ -15,6 +16,7 @@ import {
  * A request that hits a full date is rejected as a whole, kept for audit as REJECTED by SYSTEM
  * (it never counts towards the limit) and is NOT forwarded to the Director.
  * Nothing here approves leave or touches a balance: the Director's decision does that, later.
+ * The one exception to the limit: the Director may enter a single request over it, with a reason.
  */
 
 export interface SubmitInput {
@@ -24,12 +26,14 @@ export interface SubmitInput {
   idempotencyKey?: string;
   /** IST date today. */
   today: string;
+  /** The Director allowing this one manual entry over the campus limit. The caller checks the role; so does the database. */
+  overLimit?: { userId: number; reason: string };
 }
 
 export type SubmitResult =
   | { status: 'SUBMITTED' | 'DUPLICATE'; request: LeaveRequestRecord; plan?: LeavePlan }
   | { status: 'CAP_REACHED'; request: LeaveRequestRecord; fullDates: string[]; cap: number }
-  | { status: 'REFUSED'; code: Extract<EvalResult, { ok: false }>['code'] | 'EMPLOYEE_NOT_FOUND' | 'TYPE_NOT_FOUND' | 'EMPLOYEE_INACTIVE'; message: string; dates?: string[]; availableDays?: number };
+  | { status: 'REFUSED'; code: Extract<EvalResult, { ok: false }>['code'] | 'EMPLOYEE_NOT_FOUND' | 'TYPE_NOT_FOUND' | 'EMPLOYEE_INACTIVE' | 'NEEDS_UPDATE'; message: string; dates?: string[]; availableDays?: number };
 
 const refuse = (code: Extract<SubmitResult, { status: 'REFUSED' }>['code'], message: string, extra: { dates?: string[]; availableDays?: number } = {}): SubmitResult =>
   ({ status: 'REFUSED', code, message, ...extra });
@@ -77,12 +81,31 @@ export async function submitLeaveRequest(pool: PoolLike, input: SubmitInput): Pr
   };
 
   try {
-    await withTransaction(pool, q => insertPendingRequest(q, request));
+    const over = input.submittedVia === 'MANUAL' ? input.overLimit : undefined;
+    await withTransaction(pool, async q => {
+      if (!over) { await insertPendingRequest(q, request); return; }
+      await q.query(`select set_config('leave.over_cap', $1, true)`, [String(over.userId)]);
+      const id = await insertPendingRequest(q, request);
+      await q.query(`select set_config('leave.over_cap', '', true)`);
+      // Counted after saving, while the date locks are still held: more than the limit means it went over.
+      const cap = await getLeaveCap(q);
+      const dates = await findFullDates(q, plan.days.map(d => ({ campusId: d.campusId, date: d.date })), cap + 1);
+      if (dates.length > 0) {
+        await writeAudit(q, {
+          actorType: 'USER', actorUserId: over.userId, action: 'LEAVE_OVER_LIMIT', entityType: 'leave_request', entityId: id,
+          newValue: { dates, cap }, reason: over.reason,
+        });
+      }
+    });
     const saved = await findRequestByKey(pool, key);
     return { status: 'SUBMITTED', request: saved!, plan };
   } catch (error) {
     const code = pgCode(error);
-    if (code === 'LC001') return capReached(pool, request, plan);
+    if (code === 'LC001') {
+      // The database did not accept the exception (for example before migration 25). Nothing is saved.
+      if (input.submittedVia === 'MANUAL' && input.overLimit) return refuse('NEEDS_UPDATE', 'The database did not allow this over the limit. Nothing was saved. Check that the update for it (migration 25) has been run.');
+      return capReached(pool, request, plan);
+    }
     if (code === PG_UNIQUE_VIOLATION) {
       const constraint = (error as { constraint?: string }).constraint ?? '';
       // The same key arrived twice at the same moment: report the request the first one created.

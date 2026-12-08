@@ -20,10 +20,12 @@ export interface LeaveRequest {
   /** Pending only: the running balance after this person's earlier pending requests. */
   forecast?: {
     earlierDays: number; earlierDate: string | null; remaining: number; leftAfter: number | null;
-    paidDays: number | null; lopDays: number | null; suggestion: { typeName: string; paidDays: number; lopDays: number } | null;
+    paidDays: number | null; lopDays: number | null;
   };
-  /** The latest change of leave type, if there was one. */
-  typeChange?: { from: string; to: string; at: string; reason: string };
+  /** The Director's reason, when this was entered over the campus limit. */
+  overLimit?: string;
+  /** The latest change of leave type, if there was one. `auto`: paid days were used on approval. */
+  typeChange?: { from: string; to: string; at: string; reason: string; auto?: boolean };
 }
 
 export interface TypeOption {
@@ -40,13 +42,18 @@ export interface RequestDetail {
   request: LeaveRequest;
   days: { date: string; fraction: number; campusName: string }[];
   /** What approving would do right now. null once the request is no longer pending. */
-  ifApproved: { ok: true; paidDays: number; lopDays: number; balance: number; usable?: number } | { ok: false; balance: number; message: string } | null;
+  ifApproved: { ok: true; paidDays: number; lopDays: number; balance: number; usable?: number; paidFrom?: { typeId: number; name: string } } | { ok: false; balance: number; message: string } | null;
 }
 
 export interface Preview {
   ok: true;
   plan: { days: { date: string; campusId: number; fraction: number }[]; totalDays: number; paidDays: number; lopDays: number; campusId: number };
   yearLabel: string; leaveType: string; availableBalance: number;
+}
+
+export interface FullDates {
+  cap: number;
+  full: { date: string; campusName: string; people: { name: string; status: 'PENDING' | 'APPROVED' }[] }[];
 }
 
 export const requestKeys = {

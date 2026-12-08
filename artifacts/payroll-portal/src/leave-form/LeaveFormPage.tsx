@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cancelRequest, loadForm, previewDraft, sendDraft, type DayMode, type Draft, type FormInfo, type PreviewOutcome } from './api';
 import {
-  canPreview, closedCopy, costLine, DAY_MODE_LABELS, isSingleDay, LOP_NOTE, minutesLeft, NETWORK_PROBLEM, NO_YEAR, STATUS_LABELS, typeLabel, type Message,
+  canPreview, closedCopy, costLine, DAY_MODE_LABELS, isSingleDay, LOP_NOTE, minutesLeft, NETWORK_PROBLEM, NO_YEAR, PAID_FIRST_NOTE, paidUsedFirst, STATUS_LABELS, typeLabel, type Message,
 } from './copy';
 
 export type PreviewState = { kind: 'idle' } | { kind: 'checking' } | PreviewOutcome;
@@ -88,6 +88,7 @@ export function FormView(p: FormProps) {
             <p className="muted">Holidays and weekly offs are not counted.{preview.lopDays > 0 ? ` ${LOP_NOTE}` : ''}</p>
           </div>
         )}
+        {paidUsedFirst(type, info.leaveTypes) && <p className="muted">{PAID_FIRST_NOTE}</p>}
         {refused && <Problem message={(preview as { message: string }).message} />}
         {preview.kind === 'error' && <Problem message={NETWORK_PROBLEM} />}
         <Problem message={p.problem} />

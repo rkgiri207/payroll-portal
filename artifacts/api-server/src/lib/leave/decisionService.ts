@@ -1,4 +1,6 @@
+import { writeAudit } from '../attendance/auditStore';
 import { withTransaction, type PoolLike, type Queryable } from '../attendance/db';
+import { autoPaidChoice, paidCandidates } from './autoPaid';
 import { splitPaidLop, type InsufficientBalance } from './balance';
 import { balancesFor } from './recalculate';
 import { niceDay } from './leaveEvaluate';
@@ -10,6 +12,7 @@ import { REQUEST_COLUMNS, toRequest, type LeaveRequestRecord } from './leaveRequ
  *  - Approve: the paid days are deducted from the balance of THAT academic year, in the leave
  *    ledger, in the same transaction as the approval. The paid / without-pay split is fixed now,
  *    from the balance at this moment. Days beyond the balance are recorded as loss of pay only.
+ *    Unpaid Leave uses available paid leave first and is then saved under that paid type.
  *  - Reject: no balance is touched and the campus places are released.
  *  - Cancel: an employee may cancel their own pending request. Only the Director or an admin may
  *    cancel an approved one, which posts an auditable reversal of the deduction.
@@ -39,20 +42,34 @@ async function lockBalance(q: Queryable, r: LeaveRequestRecord): Promise<void> {
   await q.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`leave-balance:${r.employeeId}:${r.leaveTypeId}:${r.academicYearId}`]);
 }
 
-async function typeAndRule(q: Queryable, r: LeaveRequestRecord): Promise<{ name: string; tracksBalance: boolean; rule: InsufficientBalance }> {
-  const { rows } = await q.query<{ name: string; tracks_balance: boolean; insufficient_balance: InsufficientBalance | null }>(
-    `select t.name, t.tracks_balance, p.insufficient_balance
+async function typeAndRule(q: Queryable, r: LeaveRequestRecord): Promise<{ name: string; isPaid: boolean; tracksBalance: boolean; rule: InsufficientBalance }> {
+  const { rows } = await q.query<{ name: string; is_paid: boolean; tracks_balance: boolean; insufficient_balance: InsufficientBalance | null }>(
+    `select t.name, t.is_paid, t.tracks_balance, p.insufficient_balance
        from leave_types t left join leave_policies p on p.leave_type_id = t.id and p.academic_year_id = $2
       where t.id = $1`,
     [r.leaveTypeId, r.academicYearId],
   );
   const row = rows[0];
-  return { name: row?.name ?? 'Leave', tracksBalance: row?.tracks_balance ?? true, rule: row?.insufficient_balance ?? 'LOP' };
+  return { name: row?.name ?? 'Leave', isPaid: row?.is_paid ?? true, tracksBalance: row?.tracks_balance ?? true, rule: row?.insufficient_balance ?? 'LOP' };
 }
 
+export type Split =
+  | {
+    ok: true; paidDays: number; lopDays: number; balance: number; usable: number;
+    /** Unpaid Leave only: the paid type that will take this request on approval. */
+    paidFrom?: { typeId: number; name: string };
+  }
+  | { ok: false; balance: number; message: string };
+
+const isUnpaid = (type: { isPaid: boolean; tracksBalance: boolean }) => !type.isPaid && !type.tracksBalance;
+
 /** What approving would do right now, for the screen the Director sees before deciding. */
-export async function suggestedSplit(q: Queryable, r: LeaveRequestRecord): Promise<{ ok: true; paidDays: number; lopDays: number; balance: number; usable: number } | { ok: false; balance: number; message: string }> {
+export async function suggestedSplit(q: Queryable, r: LeaveRequestRecord): Promise<Split> {
   const [{ balance, usable }, type] = await Promise.all([balancesFor(q, r), typeAndRule(q, r)]);
+  if (isUnpaid(type)) {
+    const paid = await autoPaidChoice(q, r);
+    if (paid) return { ok: true, paidDays: paid.paidDays, lopDays: paid.lopDays, balance: paid.balance, usable: paid.usable, paidFrom: { typeId: paid.typeId, name: paid.name } };
+  }
   // Only what was credited by the leave's month counts, so a later month's credit never pays for it.
   const split = splitPaidLop({ requestedDays: r.totalDays, balance: usable, tracksBalance: type.tracksBalance, insufficientBalance: type.rule });
   return split.ok
@@ -60,34 +77,64 @@ export async function suggestedSplit(q: Queryable, r: LeaveRequestRecord): Promi
     : { ok: false, balance, message: `Only ${split.availableDays} day${split.availableDays === 1 ? '' : 's'} of ${type.name} ${split.availableDays === 1 ? 'is' : 'are'} left, and the policy does not allow going beyond the balance.` };
 }
 
+/** Lock every balance this approval could draw on, in a fixed order, so days cannot be spent twice. */
+async function lockForApproval(q: Queryable, r: LeaveRequestRecord): Promise<void> {
+  const ids = [r.leaveTypeId];
+  if (isUnpaid(await typeAndRule(q, r))) ids.push(...(await paidCandidates(q, r.academicYearId)).map(c => c.id));
+  for (const leaveTypeId of ids.sort((a, b) => a - b)) await lockBalance(q, { ...r, leaveTypeId });
+}
+
 export async function approveLeave(
   pool: PoolLike, input: { requestId: string; via: DecidedVia; userId: number | null },
 ): Promise<DecisionResult> {
-  return withTransaction<DecisionResult>(pool, async q => {
-    const request = await lockRequest(q, input.requestId);
-    if (!request) return { status: 'NOT_FOUND' };
-    if (request.status !== 'PENDING') return { status: 'ALREADY', request };
+  try {
+    return await withTransaction<DecisionResult>(pool, async q => {
+      const request = await lockRequest(q, input.requestId);
+      if (!request) return { status: 'NOT_FOUND' };
+      if (request.status !== 'PENDING') return { status: 'ALREADY', request };
 
-    await lockBalance(q, request);
-    const split = await suggestedSplit(q, request);
-    if (!split.ok) return refused('INSUFFICIENT_BALANCE', split.message);
+      await lockForApproval(q, request);
+      const split = await suggestedSplit(q, request);
+      if (!split.ok) return refused('INSUFFICIENT_BALANCE', split.message);
+      const leaveTypeId = split.paidFrom?.typeId ?? request.leaveTypeId;
 
-    await q.query(
-      `update leave_requests
-          set status = 'APPROVED', decided_via = $2, decided_by_user_id = $3, decided_at = now(), paid_days = $4, lop_days = $5
-        where id = $1`,
-      [request.id, input.via, input.userId, split.paidDays, split.lopDays],
-    );
-    if (split.paidDays > 0) {
+      // The type changes while the request is still pending, so the deduction below matches it.
+      if (split.paidFrom) {
+        const from = (await typeAndRule(q, request)).name;
+        await q.query(`select set_config('leave.change_type', 'on', true)`);
+        await q.query('update leave_requests set leave_type_id = $2, paid_days = $3, lop_days = $4 where id = $1',
+          [request.id, leaveTypeId, split.paidDays, split.lopDays]);
+        await q.query(`select set_config('leave.change_type', 'off', true)`);
+        await writeAudit(q, {
+          actorType: input.userId === null ? 'WEBHOOK' : 'USER', actorUserId: input.userId,
+          action: 'LEAVE_PAID_DAYS_USED', entityType: 'leave_request', entityId: request.id,
+          oldValue: { type: from }, newValue: { type: split.paidFrom.name, paid: split.paidDays, lop: split.lopDays },
+        });
+      }
+
       await q.query(
-        `insert into leave_ledger (employee_id, leave_type_id, academic_year_id, entry_type, amount, effective_date, request_id, created_by)
-         values ($1, $2, $3, 'DEDUCTION', $4, $5::date, $6, $7)`,
-        [request.employeeId, request.leaveTypeId, request.academicYearId, -split.paidDays, request.startDate, request.id, input.userId],
+        `update leave_requests
+            set status = 'APPROVED', decided_via = $2, decided_by_user_id = $3, decided_at = now(), paid_days = $4, lop_days = $5
+          where id = $1`,
+        [request.id, input.via, input.userId, split.paidDays, split.lopDays],
       );
+      if (split.paidDays > 0) {
+        await q.query(
+          `insert into leave_ledger (employee_id, leave_type_id, academic_year_id, entry_type, amount, effective_date, request_id, created_by)
+           values ($1, $2, $3, 'DEDUCTION', $4, $5::date, $6, $7)`,
+          [request.employeeId, leaveTypeId, request.academicYearId, -split.paidDays, request.startDate, request.id, input.userId],
+        );
+      }
+      const done = await lockRequest(q, request.id);
+      return { status: 'DONE', request: done! };
+    });
+  } catch (error) {
+    // Before migration 24 the database keeps the leave type locked.
+    if (String((error as Error).message).includes('leave request details cannot be edited')) {
+      return refused('NOT_ALLOWED', 'The database update for using paid leave (migration 24) has not been run yet.');
     }
-    const done = await lockRequest(q, request.id);
-    return { status: 'DONE', request: done! };
-  });
+    throw error;
+  }
 }
 
 export async function rejectLeave(

@@ -49,6 +49,12 @@ export function costLine(p: Extract<PreviewOutcome, { kind: 'ok' }>): string {
 
 export const LOP_NOTE = 'Days without pay are decided by the Director, like every request.';
 
+export const PAID_FIRST_NOTE = 'You have paid leave left. It is used first when the Director approves this request.';
+
+/** Unpaid leave chosen while paid days are left. */
+export const paidUsedFirst = (type: LeaveTypeInfo | null, all: LeaveTypeInfo[]): boolean =>
+  type !== null && !type.isPaid && !type.tracksBalance && all.some(t => t.isPaid && (t.available ?? 0) > 0);
+
 /** Is the draft complete enough to ask the server what it would cost? */
 export const canPreview = (d: Draft): boolean => d.leaveTypeId !== '' && d.startDate !== '';
 

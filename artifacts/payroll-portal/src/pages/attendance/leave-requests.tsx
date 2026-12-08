@@ -30,6 +30,13 @@ export const availableText = (days: number): string => `Available paid leave: ${
 
 const paidDaysText = (days: number): string => `${days} paid ${days === 1 ? 'day' : 'days'}`;
 
+/** Unpaid Leave with paid days available: what approval will do. */
+export const willUseText = (days: number, typeName: string): string =>
+  `${days} available paid ${days === 1 ? 'day' : 'days'} will be used. It will be saved as ${typeName}.`;
+
+export const usedText = (from: string, days: number): string =>
+  `Applied as ${from}. ${days === 1 ? 'The available paid day was' : `${days} available paid days were`} used automatically.`;
+
 /** The lines under the cost: what earlier requests leave for this one, and what this one leaves. */
 function ForecastLines({ r }: { r: LeaveRequest }) {
   const f = r.forecast;
@@ -37,17 +44,10 @@ function ForecastLines({ r }: { r: LeaveRequest }) {
   const now = r.ifApproved?.ok ? r.ifApproved : null;
   const earlier = f.earlierDays > 0 && f.earlierDate !== null;
   const differs = earlier && f.paidDays !== null && now !== null && f.paidDays !== now.paidDays;
-  const date = earlier ? requestDates({ startDate: f.earlierDate!, endDate: f.earlierDate!, dayMode: 'FULL' }) : '';
   return (
     <>
       {differs && <p className="text-sm text-amber-600 dark:text-amber-400">{`If earlier requests are approved first: ${f.paidDays} paid, ${f.lopDays} without pay`}</p>}
       {f.leftAfter !== null && <p className="text-sm text-muted-foreground">{`After this one: ${paidDaysText(f.leftAfter)} left`}</p>}
-      {earlier && f.suggestion && (
-        <div className="rounded-md border border-primary/50 bg-primary/10 p-3 text-sm" data-testid="forecast-suggestion">
-          <p className="font-medium">{`${paidDaysText(f.remaining)} would still be left after the request up to ${date}`}</p>
-          <p className="text-muted-foreground">{`Changed to ${f.suggestion.typeName}, this one would be ${f.suggestion.paidDays} paid, ${f.suggestion.lopDays} without pay. Nothing changes unless you press Change leave type.`}</p>
-        </div>
-      )}
     </>
   );
 }
@@ -68,6 +68,7 @@ export function RequestCard({ r, isDirector, onAct }: { r: LeaveRequest; isDirec
           </div>
           <div className="flex flex-col items-end gap-1.5">
           <div className="flex items-center gap-2">
+            {r.overLimit && <Badge variant="warning">Over the limit</Badge>}
             {isAutoRejected(r) && <Badge variant="outline">Declined automatically</Badge>}
             {r.submittedVia === 'MANUAL' && <Badge variant="outline">Entered by an administrator</Badge>}
             <Badge variant={r.status === 'APPROVED' ? 'success' : r.status === 'PENDING' ? 'warning' : r.status === 'REJECTED' ? 'destructive' : 'outline'}>{STATUS_SHORT[r.status]}</Badge>
@@ -84,12 +85,17 @@ export function RequestCard({ r, isDirector, onAct }: { r: LeaveRequest; isDirec
         ) : (
           <p className="text-sm"><span className="text-muted-foreground">Cost:</span> {requestCost(r)} <span className="text-muted-foreground">· {r.academicYearLabel}</span></p>
         )}
+        {r.status === 'PENDING' && r.ifApproved?.ok && r.ifApproved.paidFrom && (
+          <p className="rounded-md border border-primary/50 bg-primary/10 p-3 text-sm" data-testid="will-use-paid">{willUseText(r.ifApproved.paidDays, r.ifApproved.paidFrom.name)}</p>
+        )}
         <ForecastLines r={r} />
         {r.status === 'PENDING' && r.ifApproved && !r.ifApproved.ok && <p className="text-sm text-destructive">{r.ifApproved.message}</p>}
         {r.recalculation && !r.recalculation.possible && <p className="text-xs text-muted-foreground">{`Cannot be changed to paid leave: ${r.recalculation.why}.`}</p>}
         {r.changeState && !r.changeState.canChange && isDirector && <p className="text-xs text-muted-foreground">{r.changeState.why}</p>}
         <p className="text-sm"><span className="text-muted-foreground">Reason:</span> {r.reason}</p>
-        {r.typeChange && <p className="text-sm text-muted-foreground">{`Changed from ${r.typeChange.from} to ${r.typeChange.to} by the Director on ${requestDates({ startDate: r.typeChange.at, endDate: r.typeChange.at, dayMode: 'FULL' })}: ${r.typeChange.reason}`}</p>}
+        {r.typeChange?.auto && <p className="text-sm text-muted-foreground">{usedText(r.typeChange.from, r.paidDays)}</p>}
+        {r.typeChange && !r.typeChange.auto && <p className="text-sm text-muted-foreground">{`Changed from ${r.typeChange.from} to ${r.typeChange.to} by the Director on ${requestDates({ startDate: r.typeChange.at, endDate: r.typeChange.at, dayMode: 'FULL' })}: ${r.typeChange.reason}`}</p>}
+        {r.overLimit && <p className="text-sm text-muted-foreground">{`Allowed over the limit by the Director: ${r.overLimit}`}</p>}
         {line && <p className="text-sm text-muted-foreground">{line}</p>}
         {r.status === 'PENDING' && wait > 0 && (
           <p className="flex items-center gap-1 text-xs text-muted-foreground"><Clock className="h-3 w-3" />Waiting {wait} day{wait === 1 ? '' : 's'}</p>
@@ -182,7 +188,7 @@ export default function LeaveRequestsPage() {
       {acting?.mode === 'recalculate' && <RecalculateDialog key={acting.request.id} request={acting.request} onClose={() => setActing(null)} />}
       {acting?.mode === 'change-type' && <ChangeTypeDialog key={acting.request.id} request={acting.request} onClose={() => setActing(null)} />}
       {acting && acting.mode !== 'recalculate' && acting.mode !== 'change-type' && <DecisionDialog key={`${acting.request.id}:${acting.mode}`} request={acting.request} mode={acting.mode} onClose={() => setActing(null)} />}
-      {entering && <EntryDialog onClose={() => setEntering(false)} />}
+      {entering && <EntryDialog isDirector={isDirector} onClose={() => setEntering(false)} />}
       </>)}
     </div>
   );

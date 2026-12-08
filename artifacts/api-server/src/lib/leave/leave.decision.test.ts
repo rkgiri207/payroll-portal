@@ -20,6 +20,38 @@ function build(opts: { status?: string; balance?: number; rule?: string; deducti
 }
 const inserts = (db: FakeDb) => db.where(/insert into leave_ledger/);
 
+/** An Unpaid Leave request (type 2) with one paid type (1) holding `balance` days. */
+function buildUnpaid(balance: number, directorChose = false) {
+  const db = new FakeDb()
+    .on(/from leave_requests where id = \$1 for update/, { rows: [row({ leave_type_id: 2, paid_days: 0, lop_days: 2 })] })
+    .on(/action = 'LEAVE_TYPE_CHANGED'/, { rows: directorChose ? [{}] : [] })
+    .on(/t\.tracks_balance and t\.is_paid/, { rows: [{ id: 1, name: 'Paid Leave', rule: 'LOP', allow_half_day: true }] })
+    .on(/leave_balances/, { rows: [{ balance }] })
+    .on(/from leave_types t left join leave_policies/, { rows: [{ name: 'Unpaid Leave', is_paid: false, tracks_balance: false, insufficient_balance: null }] });
+  return { db, pool: db.asPool() };
+}
+
+test('approving unpaid leave uses the available paid days and saves it as paid leave', async () => {
+  const { db, pool } = buildUnpaid(1);
+  const r = await approveLeave(pool, { requestId: 'req-1', via: 'WHATSAPP', userId: null });
+  assert.equal(r.status, 'DONE');
+  const [retype, decide] = db.where(/update leave_requests/);
+  assert.deepEqual(retype.params, ['req-1', 1, 1, 1]);              // now paid leave: 1 paid, 1 without pay
+  assert.deepEqual(decide.params.slice(3), [1, 1]);
+  assert.deepEqual([inserts(db)[0].params[1], inserts(db)[0].params[3]], [1, -1]);
+  assert.equal(db.where(/insert into attendance_audit_log/)[0].params[3], 'LEAVE_PAID_DAYS_USED');
+});
+
+test('unpaid leave stays unpaid with no balance, or when the Director chose the type', async () => {
+  for (const { db, pool } of [buildUnpaid(0), buildUnpaid(2, true)]) {
+    await approveLeave(pool, { requestId: 'req-1', via: 'WEB', userId: 5 });
+    const updates = db.where(/update leave_requests/);
+    assert.equal(updates.length, 1);
+    assert.deepEqual(updates[0].params.slice(3), [0, 2]);
+    assert.equal(inserts(db).length, 0);
+  }
+});
+
 test('approving deducts the paid days once, fixes the split from the balance now, and locks the balance first', async () => {
   const { db, pool } = build({ balance: 1 });                       // 2 days asked, 1 available
   const r = await approveLeave(pool, { requestId: 'req-1', via: 'WEB', userId: 5 });

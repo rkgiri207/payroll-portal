@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ChangeSummary, optionText } from './change-type-dialog';
+import { OverLimitBox } from './leave-request-dialogs';
 import type { LeaveRequest, TypeOption } from './leave-requests-api';
-import { availableText, RequestCard } from './leave-requests';
+import { availableText, RequestCard, usedText } from './leave-requests';
 
 const request = (over: Partial<LeaveRequest> = {}) => ({
   id: 'x', status: 'APPROVED', employeeName: 'Sample', employeeCode: 'S001', campusName: 'Main', leaveTypeName: 'Unpaid Leave',
@@ -46,11 +47,29 @@ test('the confirmation compares now with after', () => {
 
 test('a pending card shows what earlier requests leave for it', () => {
   const html = card(request({
-    status: 'PENDING', totalDays: 2, lopDays: 2, ifApproved: { ok: true, paidDays: 0, lopDays: 2, balance: 0 },
-    forecast: { earlierDays: 1, earlierDate: '2026-12-14', remaining: 1, leftAfter: null, paidDays: null, lopDays: null, suggestion: { typeName: 'Paid Leave', paidDays: 1, lopDays: 1 } },
+    status: 'PENDING', totalDays: 2, lopDays: 2, ifApproved: { ok: true, paidDays: 2, lopDays: 0, balance: 2, paidFrom: { typeId: 1, name: 'Paid Leave' } },
+    forecast: { earlierDays: 1, earlierDate: '2026-12-14', remaining: 1, leftAfter: null, paidDays: 1, lopDays: 1 },
   }));
   assert.match(html, /After earlier requests: 1 day</);
-  assert.match(html, /1 paid day would still be left/);
-  assert.match(html, /Changed to Paid Leave, this one would be 1 paid, 1 without pay/);
+  assert.match(html, /2 available paid days will be used\. It will be saved as Paid Leave\./);
+  assert.match(html, /If earlier requests are approved first: 1 paid, 1 without pay/);
   assert.doesNotMatch(card(request({ status: 'PENDING' })), /After earlier requests/);
+});
+
+test('an approved request says its paid days were used automatically', () => {
+  const html = card(request({ leaveTypeName: 'Paid Leave', paidDays: 1, lopDays: 0, typeChange: { from: 'Unpaid Leave', to: 'Paid Leave', at: '2026-12-08', reason: '', auto: true } }));
+  assert.match(html, /Applied as Unpaid Leave\. The available paid day was used automatically\./);
+  assert.doesNotMatch(html, /Changed from/);
+  assert.equal(usedText('Unpaid Leave', 2), 'Applied as Unpaid Leave. 2 available paid days were used automatically.');
+});
+
+test('a full date names who is on leave, and only the Director gets the tick box', () => {
+  const info = { cap: 2, full: [{ date: '2026-12-28', campusName: 'Main', people: [{ name: 'First', status: 'APPROVED' as const }, { name: 'Second', status: 'PENDING' as const }] }] };
+  const box = (isDirector: boolean) => renderToStaticMarkup(<OverLimitBox info={info} isDirector={isDirector} allow why="" onAllow={() => {}} onWhy={() => {}} />);
+  assert.match(box(true), /already has 2 people on leave at Main \(limit 2\)/);
+  assert.match(box(true), /First \(approved\), Second \(pending\)/);
+  assert.match(box(true), /type="checkbox"/);
+  assert.match(box(true), /Why is this allowed/);
+  assert.doesNotMatch(box(false), /type="checkbox"/);
+  assert.match(card(request({ status: 'PENDING', overLimit: 'Medical emergency' })), /Over the limit.*Allowed over the limit by the Director: Medical emergency/s);
 });

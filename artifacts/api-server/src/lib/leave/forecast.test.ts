@@ -4,15 +4,19 @@ import { forecastPending, type PaidType, type PendingFacts } from './forecast';
 
 const PAID: PaidType = { id: 1, name: 'Paid Leave', rule: 'LOP' };
 const UNPAID = 2;
-const req = (id: string, typeId: number, date: string, days: number): PendingFacts => ({ id, leaveTypeId: typeId, startDate: date, endDate: date, totalDays: days });
+const req = (id: string, typeId: number, date: string, days: number): PendingFacts => ({ id, leaveTypeId: typeId, startDate: date, endDate: date, totalDays: days, usesPaidLeave: typeId === UNPAID });
 
 test('a later request sees what the earlier one will use', () => {
   const f = forecastPending([req('a', 1, '2026-12-14', 1), req('b', UNPAID, '2026-12-16', 2)], [PAID], () => 2);
-  assert.deepEqual(f.get('a'), { earlierDays: 0, earlierDate: null, remaining: 2, leftAfter: 1, paidDays: 1, lopDays: 0, suggestion: null });
-  assert.deepEqual(f.get('b'), {
-    earlierDays: 1, earlierDate: '2026-12-14', remaining: 1, leftAfter: null, paidDays: null, lopDays: null,
-    suggestion: { typeName: 'Paid Leave', paidDays: 1, lopDays: 1 },
-  });
+  assert.deepEqual(f.get('a'), { earlierDays: 0, earlierDate: null, remaining: 2, leftAfter: 1, paidDays: 1, lopDays: 0 });
+  assert.deepEqual(f.get('b'), { earlierDays: 1, earlierDate: '2026-12-14', remaining: 1, leftAfter: null, paidDays: 1, lopDays: 1 });
+});
+
+test('unpaid leave uses paid days too, unless the Director chose that type', () => {
+  const auto = forecastPending([req('a', UNPAID, '2026-12-14', 2), req('b', 1, '2026-12-16', 1)], [PAID], () => 2);
+  assert.deepEqual([auto.get('a')!.paidDays, auto.get('b')!.remaining, auto.get('b')!.paidDays], [2, 0, 0]);
+  const chosen = forecastPending([{ ...req('a', UNPAID, '2026-12-14', 2), usesPaidLeave: false }, req('b', 1, '2026-12-16', 1)], [PAID], () => 2);
+  assert.deepEqual([chosen.get('a')!.paidDays, chosen.get('b')!.remaining], [null, 2]);
 });
 
 test('two paid requests cannot both count the same days', () => {

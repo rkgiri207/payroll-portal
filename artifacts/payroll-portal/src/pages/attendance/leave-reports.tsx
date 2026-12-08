@@ -61,9 +61,9 @@ export function RegisterView({ report }: { report: RegisterReport }) {
           <TableHeader>
             <TableRow>
               <TableHead>Employee</TableHead><TableHead>Leave type</TableHead>
-              <TableHead className="text-right">Opening</TableHead><TableHead className="text-right">Credited</TableHead><TableHead className="text-right">Adjustments</TableHead>
-              <TableHead className="text-right">Taken</TableHead><TableHead className="text-right">Without pay</TableHead><TableHead className="text-right">Encashed</TableHead>
-              <TableHead className="text-right">Lapsed</TableHead><TableHead className="text-right">Carried on</TableHead><TableHead className="text-right">Closing</TableHead>
+              <TableHead className="text-center">Opening</TableHead><TableHead className="text-center">Credited</TableHead><TableHead className="text-center">Adjustments</TableHead>
+              <TableHead className="text-center">Taken</TableHead><TableHead className="text-center">Without pay</TableHead><TableHead className="text-center">Encashed</TableHead>
+              <TableHead className="text-center">Lapsed</TableHead><TableHead className="text-center">Carried on</TableHead><TableHead className="text-center">Closing</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -76,9 +76,9 @@ export function RegisterView({ report }: { report: RegisterReport }) {
                 </TableCell>
                 <TableCell>{r.leaveType}</TableCell>
                 {[r.opening, r.credited, r.adjustments, r.taken, r.lop, r.encashed, r.lapsed, r.carriedOut].map((v, i) => (
-                  <TableCell key={i} className="text-right tabular-nums">{num(v)}</TableCell>
+                  <TableCell key={i} className="text-center tabular-nums">{num(v)}</TableCell>
                 ))}
-                <TableCell className="text-right font-semibold tabular-nums">{num(r.closing)}</TableCell>
+                <TableCell className="text-center font-semibold tabular-nums">{num(r.closing)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -88,7 +88,7 @@ export function RegisterView({ report }: { report: RegisterReport }) {
                 <TableCell className="font-semibold">Total, {t.employees} employee{t.employees === 1 ? '' : 's'}</TableCell>
                 <TableCell className="font-semibold">{t.leaveType}</TableCell>
                 {[t.opening, t.credited, t.adjustments, t.taken, t.lop, t.encashed, t.lapsed, t.carriedOut, t.closing].map((v, i) => (
-                  <TableCell key={i} className="text-right font-semibold tabular-nums">{num(v)}</TableCell>
+                  <TableCell key={i} className="text-center font-semibold tabular-nums">{num(v)}</TableCell>
                 ))}
               </TableRow>
             ))}
@@ -179,9 +179,9 @@ export function MonthlyView({ report }: { report: MonthlyReport }) {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Employee</TableHead><TableHead className="text-right">Days checked in</TableHead><TableHead className="text-right">Late days</TableHead>
-              <TableHead className="text-right">Missing check-out</TableHead><TableHead className="text-right">Leave days</TableHead><TableHead className="text-right">Unpaid leave type</TableHead>
-              <TableHead className="text-right">Permissions</TableHead>
+              <TableHead>Employee</TableHead><TableHead className="text-center">Days checked in</TableHead><TableHead className="text-center">Late days</TableHead>
+              <TableHead className="text-center">Missing check-out</TableHead><TableHead className="text-center">Leave days</TableHead><TableHead className="text-center">Unpaid leave type</TableHead>
+              <TableHead className="text-center">Permissions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -192,24 +192,24 @@ export function MonthlyView({ report }: { report: MonthlyReport }) {
                   {!r.active && <Badge variant="outline" className="ml-2">Inactive</Badge>}
                   {r.campusName && <div className="text-xs text-muted-foreground">{r.campusName}</div>}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{r.daysCheckedIn}</TableCell>
-                <TableCell className="text-right tabular-nums">{r.lateDays}</TableCell>
-                <TableCell className="text-right tabular-nums">{r.missingCheckOut}</TableCell>
-                <TableCell className="text-right tabular-nums">{num(r.leaveDays)}</TableCell>
-                <TableCell className="text-right tabular-nums">{num(r.unpaidLeaveDays)}</TableCell>
-                <TableCell className="text-right tabular-nums">{r.permissions}</TableCell>
+                <TableCell className="text-center tabular-nums">{r.daysCheckedIn}</TableCell>
+                <TableCell className="text-center tabular-nums">{r.lateDays}</TableCell>
+                <TableCell className="text-center tabular-nums">{r.missingCheckOut}</TableCell>
+                <TableCell className="text-center tabular-nums">{num(r.leaveDays)}</TableCell>
+                <TableCell className="text-center tabular-nums">{num(r.unpaidLeaveDays)}</TableCell>
+                <TableCell className="text-center tabular-nums">{r.permissions}</TableCell>
               </TableRow>
             ))}
           </TableBody>
           <TableFooter>
             <TableRow data-testid="monthly-total">
               <TableCell className="font-semibold">Total, {rowsText(report.rows.length)}</TableCell>
-              <TableCell className="text-right font-semibold tabular-nums">{sum(r => r.daysCheckedIn)}</TableCell>
-              <TableCell className="text-right font-semibold tabular-nums">{sum(r => r.lateDays)}</TableCell>
-              <TableCell className="text-right font-semibold tabular-nums">{sum(r => r.missingCheckOut)}</TableCell>
-              <TableCell className="text-right font-semibold tabular-nums">{num(sum(r => r.leaveDays))}</TableCell>
-              <TableCell className="text-right font-semibold tabular-nums">{num(sum(r => r.unpaidLeaveDays))}</TableCell>
-              <TableCell className="text-right font-semibold tabular-nums">{sum(r => r.permissions)}</TableCell>
+              <TableCell className="text-center font-semibold tabular-nums">{sum(r => r.daysCheckedIn)}</TableCell>
+              <TableCell className="text-center font-semibold tabular-nums">{sum(r => r.lateDays)}</TableCell>
+              <TableCell className="text-center font-semibold tabular-nums">{sum(r => r.missingCheckOut)}</TableCell>
+              <TableCell className="text-center font-semibold tabular-nums">{num(sum(r => r.leaveDays))}</TableCell>
+              <TableCell className="text-center font-semibold tabular-nums">{num(sum(r => r.unpaidLeaveDays))}</TableCell>
+              <TableCell className="text-center font-semibold tabular-nums">{sum(r => r.permissions)}</TableCell>
             </TableRow>
           </TableFooter>
         </Table>
@@ -276,7 +276,7 @@ export function OnLeaveView({ report }: { report: OnLeaveReport }) {
           <TableHeader>
             <TableRow>
               <TableHead>Employee</TableHead><TableHead>Leave type</TableHead><TableHead>Dates</TableHead><TableHead>Day</TableHead>
-              <TableHead className="text-right">Days in this period</TableHead><TableHead>Status</TableHead>
+              <TableHead className="text-center">Days in this period</TableHead><TableHead>Status</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -289,7 +289,7 @@ export function OnLeaveView({ report }: { report: OnLeaveReport }) {
                 <TableCell>{r.leaveType}</TableCell>
                 <TableCell className="whitespace-nowrap">{leaveRangeText(r.startDate, r.endDate)}</TableCell>
                 <TableCell>{DAY_MODE_TEXT[r.dayMode]}</TableCell>
-                <TableCell className="text-right tabular-nums">{num(r.daysInRange)}{r.daysInRange !== r.totalDays && <span className="text-xs text-muted-foreground"> of {num(r.totalDays)}</span>}</TableCell>
+                <TableCell className="text-center tabular-nums">{num(r.daysInRange)}{r.daysInRange !== r.totalDays && <span className="text-xs text-muted-foreground"> of {num(r.totalDays)}</span>}</TableCell>
                 <TableCell><Badge variant={r.status === 'APPROVED' ? 'secondary' : 'outline'}>{r.status === 'APPROVED' ? 'Approved' : 'Pending'}</Badge></TableCell>
               </TableRow>
             ))}
@@ -297,7 +297,7 @@ export function OnLeaveView({ report }: { report: OnLeaveReport }) {
           <TableFooter>
             <TableRow data-testid="onleave-total">
               <TableCell className="font-semibold" colSpan={4}>Total, {report.rows.length} leave{report.rows.length === 1 ? '' : 's'}</TableCell>
-              <TableCell className="text-right font-semibold tabular-nums">{num(total)}</TableCell><TableCell />
+              <TableCell className="text-center font-semibold tabular-nums">{num(total)}</TableCell><TableCell />
             </TableRow>
           </TableFooter>
         </Table>
@@ -378,7 +378,7 @@ export function AttendanceRegisterView({ report }: { report: AttendanceRegister 
                   <div>{d.day}</div><div className="text-[10px] font-normal text-muted-foreground">{['S', 'M', 'T', 'W', 'T', 'F', 'S'][d.weekday]}</div>
                 </th>
               ))}
-              {['Present', 'Late', 'Leave', 'No check-in', 'Missing out'].map(h => <th key={h} className="px-2 py-2 text-right font-medium">{h}</th>)}
+              {['Present', 'Late', 'Leave', 'No check-in', 'Missing out'].map(h => <th key={h} className="px-2 py-2 text-center font-medium">{h}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -396,11 +396,11 @@ export function AttendanceRegisterView({ report }: { report: AttendanceRegister 
                     >{cellText(c)}</span>
                   </td>
                 ))}
-                <td className="px-2 text-right tabular-nums">{r.totals.present}</td>
-                <td className="px-2 text-right tabular-nums">{r.totals.late}</td>
-                <td className="px-2 text-right tabular-nums">{num(r.totals.leaveDays)}</td>
-                <td className="px-2 text-right tabular-nums">{r.totals.noCheckIn}</td>
-                <td className="px-2 text-right tabular-nums">{r.totals.missingCheckOut}</td>
+                <td className="px-2 text-center tabular-nums">{r.totals.present}</td>
+                <td className="px-2 text-center tabular-nums">{r.totals.late}</td>
+                <td className="px-2 text-center tabular-nums">{num(r.totals.leaveDays)}</td>
+                <td className="px-2 text-center tabular-nums">{r.totals.noCheckIn}</td>
+                <td className="px-2 text-center tabular-nums">{r.totals.missingCheckOut}</td>
               </tr>
             ))}
           </tbody>
@@ -408,11 +408,11 @@ export function AttendanceRegisterView({ report }: { report: AttendanceRegister 
             <tr className="border-t bg-muted/40 font-semibold" data-testid="register-total">
               <td className="sticky left-0 z-10 bg-muted px-2 py-1.5">Total, {rowsText(report.rows.length)}</td>
               {report.days.map(d => <td key={d.date} />)}
-              <td className="px-2 text-right tabular-nums">{sum(r => r.totals.present)}</td>
-              <td className="px-2 text-right tabular-nums">{sum(r => r.totals.late)}</td>
-              <td className="px-2 text-right tabular-nums">{num(sum(r => r.totals.leaveDays))}</td>
-              <td className="px-2 text-right tabular-nums">{sum(r => r.totals.noCheckIn)}</td>
-              <td className="px-2 text-right tabular-nums">{sum(r => r.totals.missingCheckOut)}</td>
+              <td className="px-2 text-center tabular-nums">{sum(r => r.totals.present)}</td>
+              <td className="px-2 text-center tabular-nums">{sum(r => r.totals.late)}</td>
+              <td className="px-2 text-center tabular-nums">{num(sum(r => r.totals.leaveDays))}</td>
+              <td className="px-2 text-center tabular-nums">{sum(r => r.totals.noCheckIn)}</td>
+              <td className="px-2 text-center tabular-nums">{sum(r => r.totals.missingCheckOut)}</td>
             </tr>
           </tfoot>
         </table>

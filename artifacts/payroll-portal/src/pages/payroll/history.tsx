@@ -60,7 +60,7 @@ export default function PayrollHistoryPage() {
           <TableHeader>
             <TableRow>
               <TableHead>Period</TableHead>
-              <TableHead className="text-right">Employees</TableHead>
+              <TableHead className="text-center">Employees</TableHead>
               <TableHead className="text-right">Gross</TableHead>
               <TableHead className="text-right">Deductions</TableHead>
               <TableHead className="text-right">Net Salary</TableHead>
@@ -101,7 +101,7 @@ export default function PayrollHistoryPage() {
               runs.map((run) => (
                 <TableRow key={run.id} data-testid={`row-run-${run.id}`} className="cursor-pointer" onClick={() => setLocation(`/payroll/runs/${run.id}`)}>
                   <TableCell className="font-semibold">{monthName(run.payrollMonth)} {run.payrollYear}</TableCell>
-                  <TableCell className="text-right tabular-nums">{run.employeeCount || 0}</TableCell>
+                  <TableCell className="text-center tabular-nums">{run.employeeCount || 0}</TableCell>
                   <TableCell className="text-right tabular-nums text-muted-foreground">{formatINR(run.totalGross)}</TableCell>
                   <TableCell className="text-right tabular-nums text-muted-foreground">{formatINR(run.totalDeductions)}</TableCell>
                   <TableCell className="text-right tabular-nums font-semibold">{formatINR(run.totalNet)}</TableCell>

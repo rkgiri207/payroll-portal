@@ -162,8 +162,8 @@ export default function HolidayCalendarPage() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>Month</TableHead>
-                        <TableHead className="text-right">Working days</TableHead>
-                        {hasPrinted && <TableHead className="text-right">Official calendar</TableHead>}
+                        <TableHead className="text-center">Working days</TableHead>
+                        {hasPrinted && <TableHead className="text-center">Official calendar</TableHead>}
                         {hasPrinted && <TableHead className="w-24" />}
                       </TableRow>
                     </TableHeader>
@@ -171,8 +171,8 @@ export default function HolidayCalendarPage() {
                       {detail.data.months.map(m => (
                         <TableRow key={m.month}>
                           <TableCell>{monthName(m.month)}</TableCell>
-                          <TableCell className="text-right tabular-nums">{m.workingDays}</TableCell>
-                          {hasPrinted && <TableCell className="text-right tabular-nums">{m.printed ?? '-'}</TableCell>}
+                          <TableCell className="text-center tabular-nums">{m.workingDays}</TableCell>
+                          {hasPrinted && <TableCell className="text-center tabular-nums">{m.printed ?? '-'}</TableCell>}
                           {hasPrinted && (
                             <TableCell>
                               {m.matches === true && <Badge variant="success">Matches</Badge>}
@@ -183,8 +183,8 @@ export default function HolidayCalendarPage() {
                       ))}
                       <TableRow className="font-medium">
                         <TableCell>Total</TableCell>
-                        <TableCell className="text-right tabular-nums">{totalWorkingDays(detail.data.months)}</TableCell>
-                        {hasPrinted && <TableCell className="text-right tabular-nums">{detail.data.months.reduce((s, m) => s + (m.printed ?? 0), 0)}</TableCell>}
+                        <TableCell className="text-center tabular-nums">{totalWorkingDays(detail.data.months)}</TableCell>
+                        {hasPrinted && <TableCell className="text-center tabular-nums">{detail.data.months.reduce((s, m) => s + (m.printed ?? 0), 0)}</TableCell>}
                         {hasPrinted && <TableCell />}
                       </TableRow>
                     </TableBody>

@@ -162,8 +162,8 @@ export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab:
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Campus</TableHead><TableHead className="text-right">Expected</TableHead><TableHead className="text-right">Present</TableHead>
-                      <TableHead className="text-right">Late</TableHead><TableHead className="text-right">Unmarked</TableHead><TableHead className="text-right">On leave</TableHead>
+                      <TableHead>Campus</TableHead><TableHead className="text-center">Expected</TableHead><TableHead className="text-center">Present</TableHead>
+                      <TableHead className="text-center">Late</TableHead><TableHead className="text-center">Unmarked</TableHead><TableHead className="text-center">On leave</TableHead>
                       <TableHead className="w-28">Checked in</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -173,11 +173,11 @@ export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab:
                       return (
                         <TableRow key={c.campusId} data-testid="campus-row">
                           <TableCell className="font-medium">{c.campusName}</TableCell>
-                          <TableCell className="text-right tabular-nums">{c.expected}</TableCell>
-                          <TableCell className="text-right tabular-nums">{c.present}</TableCell>
-                          <TableCell className="text-right tabular-nums">{c.late}</TableCell>
-                          <TableCell className="text-right tabular-nums">{c.unmarked}</TableCell>
-                          <TableCell className="text-right tabular-nums">{c.onLeave}</TableCell>
+                          <TableCell className="text-center tabular-nums">{c.expected}</TableCell>
+                          <TableCell className="text-center tabular-nums">{c.present}</TableCell>
+                          <TableCell className="text-center tabular-nums">{c.late}</TableCell>
+                          <TableCell className="text-center tabular-nums">{c.unmarked}</TableCell>
+                          <TableCell className="text-center tabular-nums">{c.onLeave}</TableCell>
                           <TableCell>
                             <div className="flex items-center gap-2"><MiniBar value={c.present} of={c.expected} tone={rateTone(r)} /><span className="w-9 text-xs tabular-nums text-muted-foreground">{r === null ? '—' : `${r}%`}</span></div>
                           </TableCell>

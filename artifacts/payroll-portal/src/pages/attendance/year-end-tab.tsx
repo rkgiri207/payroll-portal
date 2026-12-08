@@ -127,19 +127,19 @@ export function ReviewStep({ data, onBack, onNext }: { data: YearEndPreview; onB
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Leave type</TableHead><TableHead className="text-right">Employees</TableHead><TableHead className="text-right">Unused days</TableHead>
-                  <TableHead className="text-right">Encash</TableHead><TableHead className="text-right">Carry forward</TableHead><TableHead className="text-right">Lapse</TableHead>
+                  <TableHead>Leave type</TableHead><TableHead className="text-center">Employees</TableHead><TableHead className="text-center">Unused days</TableHead>
+                  <TableHead className="text-center">Encash</TableHead><TableHead className="text-center">Carry forward</TableHead><TableHead className="text-center">Lapse</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {data.byType.map(r => (
                   <TableRow key={r.leaveType} data-testid="ye-type-row">
                     <TableCell className="font-medium">{r.leaveType}</TableCell>
-                    <TableCell className="text-right tabular-nums">{r.employees}</TableCell>
-                    <TableCell className="text-right tabular-nums">{daysText(r.balance)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{daysText(r.encash)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{daysText(r.carry)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{daysText(r.lapse)}</TableCell>
+                    <TableCell className="text-center tabular-nums">{r.employees}</TableCell>
+                    <TableCell className="text-center tabular-nums">{daysText(r.balance)}</TableCell>
+                    <TableCell className="text-center tabular-nums">{daysText(r.encash)}</TableCell>
+                    <TableCell className="text-center tabular-nums">{daysText(r.carry)}</TableCell>
+                    <TableCell className="text-center tabular-nums">{daysText(r.lapse)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -173,7 +173,7 @@ export function ReviewStep({ data, onBack, onNext }: { data: YearEndPreview; onB
           ) : (
             <Table>
               <TableHeader>
-                <TableRow><TableHead>Employee</TableHead><TableHead>Leave type</TableHead><TableHead className="text-right">Unused</TableHead><TableHead>What will happen</TableHead></TableRow>
+                <TableRow><TableHead>Employee</TableHead><TableHead>Leave type</TableHead><TableHead className="text-center">Unused</TableHead><TableHead>What will happen</TableHead></TableRow>
               </TableHeader>
               <TableBody>
                 {shown.slice(0, MAX_ROWS).map(l => (
@@ -183,7 +183,7 @@ export function ReviewStep({ data, onBack, onNext }: { data: YearEndPreview; onB
                       {!l.active && <Badge variant="outline" className="ml-2">Inactive</Badge>}
                     </TableCell>
                     <TableCell>{l.leaveType}</TableCell>
-                    <TableCell className={cn('text-right tabular-nums', l.negative && 'text-red-600 dark:text-red-400')}>{daysText(l.balance)}</TableCell>
+                    <TableCell className={cn('text-center tabular-nums', l.negative && 'text-red-600 dark:text-red-400')}>{daysText(l.balance)}</TableCell>
                     <TableCell className={cn('text-sm', l.negative && 'text-red-600 dark:text-red-400')}>{outcomeText(l)}</TableCell>
                   </TableRow>
                 ))}

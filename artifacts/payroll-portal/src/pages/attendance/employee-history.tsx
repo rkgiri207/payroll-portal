@@ -124,13 +124,13 @@ export function LeaveSections({ h }: { h: EmployeeMonth }) {
         <CardContent data-testid="history-leave">
           {h.leave.length === 0 ? <p className="text-sm text-muted-foreground">No leave requests.</p> : (
             <div className="overflow-x-auto"><Table>
-              <TableHeader><TableRow><TableHead>Leave type</TableHead><TableHead>Dates</TableHead><TableHead>Day</TableHead><TableHead className="text-right">Days</TableHead><TableHead className="text-right">Without pay</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Leave type</TableHead><TableHead>Dates</TableHead><TableHead>Day</TableHead><TableHead className="text-center">Days</TableHead><TableHead className="text-center">Without pay</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
               <TableBody>
                 {h.leave.map(l => (
                   <TableRow key={l.id} data-testid="history-leave-row">
                     <TableCell>{l.leaveType}</TableCell><TableCell className="whitespace-nowrap">{range(l.startDate, l.endDate)}</TableCell>
                     <TableCell>{LEAVE_DAY_WORDS[l.dayMode] ?? l.dayMode}</TableCell>
-                    <TableCell className="text-right tabular-nums">{daysText(l.totalDays)}</TableCell><TableCell className="text-right tabular-nums">{daysText(l.lopDays)}</TableCell>
+                    <TableCell className="text-center tabular-nums">{daysText(l.totalDays)}</TableCell><TableCell className="text-center tabular-nums">{daysText(l.lopDays)}</TableCell>
                     <TableCell><Badge variant={l.status === 'APPROVED' ? 'success' : l.status === 'PENDING' ? 'warning' : l.status === 'REJECTED' ? 'destructive' : 'outline'}>{l.status.charAt(0) + l.status.slice(1).toLowerCase()}</Badge></TableCell>
                   </TableRow>
                 ))}
@@ -153,12 +153,12 @@ export function LeaveSections({ h }: { h: EmployeeMonth }) {
           )}
           {h.ledger.length === 0 ? <p className="text-sm text-muted-foreground">No balance entries.</p> : (
             <div className="overflow-x-auto"><Table>
-              <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Leave type</TableHead><TableHead>Entry</TableHead><TableHead className="text-right">Amount</TableHead><TableHead className="text-right">Balance</TableHead><TableHead>Note</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Leave type</TableHead><TableHead>Entry</TableHead><TableHead className="text-center">Amount</TableHead><TableHead className="text-center">Balance</TableHead><TableHead>Note</TableHead></TableRow></TableHeader>
               <TableBody>
                 {h.ledger.map((l, i) => (
                   <TableRow key={i} data-testid="history-ledger-row">
                     <TableCell className="whitespace-nowrap">{dayLabel(l.date)}</TableCell><TableCell>{l.leaveType}</TableCell><TableCell>{ENTRY_TEXT[l.entryType] ?? l.entryType}</TableCell>
-                    <TableCell className="text-right tabular-nums">{l.amount > 0 ? '+' : ''}{daysText(l.amount)}</TableCell><TableCell className="text-right font-semibold tabular-nums">{daysText(l.balance)}</TableCell>
+                    <TableCell className="text-center tabular-nums">{l.amount > 0 ? '+' : ''}{daysText(l.amount)}</TableCell><TableCell className="text-center font-semibold tabular-nums">{daysText(l.balance)}</TableCell>
                     <TableCell className="text-xs text-muted-foreground">{l.reason ?? ''}</TableCell>
                   </TableRow>
                 ))}

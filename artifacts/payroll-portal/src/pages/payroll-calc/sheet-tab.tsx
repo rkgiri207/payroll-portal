@@ -40,10 +40,10 @@ export function SheetTable({ view, canEdit, onEdit, selectable = false, selected
             <TableHead className="sticky left-0 z-10 bg-background">Employee</TableHead>
             <TableHead className="text-right" title="The agreed monthly cost to the school, before absence">Monthly CTC</TableHead>
             <TableHead className="text-right" title="The full-month gross worked from the CTC">Gross</TableHead>
-            <TableHead className="text-right">Days paid</TableHead>
-            <TableHead className="text-right">Working days</TableHead>
-            <TableHead className="text-right">Absent</TableHead>
-            <TableHead className="text-right">LOP days</TableHead>
+            <TableHead className="text-center">Days paid</TableHead>
+            <TableHead className="text-center">Working days</TableHead>
+            <TableHead className="text-center">Absent</TableHead>
+            <TableHead className="text-center">LOP days</TableHead>
             <TableHead className="text-right">LOP ₹</TableHead>
             <TableHead className="text-right">PF (emp)</TableHead>
             <TableHead className="text-right" title="Inside the CTC, not taken from the employee">PF (er)</TableHead>
@@ -73,10 +73,10 @@ export function SheetTable({ view, canEdit, onEdit, selectable = false, selected
               </TableCell>
               <TableCell className="text-right tabular-nums">{rupees(l.monthlyGross)}</TableCell>
               <TableCell className="text-right tabular-nums">{rupees(l.gross)}</TableCell>
-              <TableCell className="text-right tabular-nums">{daysText(l.daysPayable)}</TableCell>
-              <TableCell className="text-right tabular-nums">{l.workingDays}</TableCell>
-              <TableCell className="text-right tabular-nums" title={l.absentDates.map(shortDate).join(', ')}>{l.absentDays > 0 ? daysText(l.absentDays) : '—'}</TableCell>
-              <TableCell className="text-right tabular-nums" title={`Absent ${daysText(l.absentDays)} + unpaid leave ${daysText(l.leaveLopDays)} + lates ${daysText(l.lateLopDays)} (${l.lateCount} lates)`}>{daysText(l.lopDays)}</TableCell>
+              <TableCell className="text-center tabular-nums">{daysText(l.daysPayable)}</TableCell>
+              <TableCell className="text-center tabular-nums">{l.workingDays}</TableCell>
+              <TableCell className="text-center tabular-nums" title={l.absentDates.map(shortDate).join(', ')}>{l.absentDays > 0 ? daysText(l.absentDays) : '—'}</TableCell>
+              <TableCell className="text-center tabular-nums" title={`Absent ${daysText(l.absentDays)} + unpaid leave ${daysText(l.leaveLopDays)} + lates ${daysText(l.lateLopDays)} (${l.lateCount} lates)`}>{daysText(l.lopDays)}</TableCell>
               <TableCell className="text-right tabular-nums">{rupees(l.lop)}</TableCell>
               <TableCell className="text-right tabular-nums">{rupees(l.pfEmployee)}</TableCell>
               <TableCell className="text-right tabular-nums">{rupees(l.pfEmployer)}</TableCell>

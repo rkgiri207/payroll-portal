@@ -45,7 +45,7 @@ export function RecalculateDialog({ request, onClose }: { request: LeaveRequest;
             <tr className="border-t"><td className="py-1">{`${request.leaveTypeName} balance`}</td><td>{plan.balance}</td><td className="font-semibold">{plan.balanceAfter}</td></tr>
           </tbody>
         </table>
-        <p className="text-xs text-muted-foreground">The leave type and dates stay the same. Only days credited by the month of the leave are used. If you have already made that month&apos;s payroll sheet, generate it again.</p>
+        <p className="text-xs text-muted-foreground">The leave type and dates stay the same, and the employee is told on WhatsApp. Only days credited by the month of the leave are used. If you have already made that month&apos;s payroll sheet, generate it again.</p>
         {run.isError && <Alert variant="destructive" role="alert"><AlertDescription>{errorText(run.error)}</AlertDescription></Alert>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>Keep as it is</Button>

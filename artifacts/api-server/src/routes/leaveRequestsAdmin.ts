@@ -8,7 +8,7 @@ import { istParts } from '../lib/attendance/time';
 import type { DayMode } from '../lib/leave/leaveEvaluate';
 import { approveLeave, cancelLeave, decisionText, rejectLeave, suggestedSplit, type DecisionResult } from '../lib/leave/decisionService';
 import { planRecalculation, recalculateLeave } from '../lib/leave/recalculate';
-import { onLeaveDecided, onLeaveSubmitted } from '../lib/leave/leaveEvents';
+import { onLeaveConverted, onLeaveDecided, onLeaveSubmitted } from '../lib/leave/leaveEvents';
 import { capReachedText, previewLeave, submitLeaveRequest } from '../lib/leave/leaveService';
 import { toRequest, REQUEST_COLUMNS, type LeaveStatus } from '../lib/leave/leaveRequestStore';
 import { countByStatus, getRequestItem, listRequestDays, listRequests } from '../lib/leave/requestQueries';
@@ -160,6 +160,7 @@ router.post('/requests/:id/recalculate', handle(async (req, res) => {
   if (!/^[0-9a-f-]{36}$/.test(id)) return bad(res, 'Leave request not found', 404);
   const outcome = await recalculateLeave(db, { requestId: id, userId });
   if (!outcome.ok) return bad(res, outcome.message, outcome.code === 'NOT_FOUND' ? 404 : 409, { code: outcome.code });
+  await safely(req, () => onLeaveConverted(db, id, outcome.extraDays));
   res.json(outcome);
 }));
 

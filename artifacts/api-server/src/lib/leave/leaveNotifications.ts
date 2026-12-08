@@ -66,6 +66,28 @@ export async function notifyEmployeeOfDecision(q: Queryable, settings: Attendanc
   });
 }
 
+/** "1 day is now paid leave." and what, if anything, is still without pay. */
+export const convertedText = (extraDays: number, lopDays: number): string =>
+  `${days(extraDays)} ${extraDays === 1 ? 'is' : 'are'} now paid leave.${lopDays > 0 ? ` ${days(lopDays)} without pay.` : ''}`;
+
+/**
+ * Tell the employee that days without pay have become paid. It uses the approved decision template, so nothing
+ * new is needed in Meta. The key includes the paid days, so a later second conversion is also told.
+ */
+export async function notifyEmployeeOfConversion(
+  q: Queryable, settings: AttendanceSettings, r: RequestListItem, extraDays: number,
+): Promise<string | null> {
+  const whatsapp = await employeeWhatsapp(q, r.employeeId);
+  if (!whatsapp || r.status !== 'APPROVED') return null;
+  return enqueueMessage(q, {
+    recipientType: 'EMPLOYEE', recipientE164: whatsapp, employeeId: r.employeeId, kind: 'LEAVE_DECISION', deliveryMode: 'TEMPLATE',
+    templateName: settings.leaveTemplates.leaveDecision || LEAVE_TEMPLATES.leaveDecision.defaultName,
+    templateLanguage: settings.templateLanguage,
+    payload: { params: buildLeaveParams('leaveDecision', [r.leaveTypeName, dayRangeText(r), 'approved', convertedText(extraDays, r.lopDays)]) },
+    idempotencyKey: `leave-converted:${r.id}:${r.paidDays}`,
+  });
+}
+
 /** A free-text reply to an employee, for example "that date is full". Sent inside their 24-hour window. */
 export async function queueLeaveReply(q: Queryable, employeeId: number, body: string, key: string): Promise<string | null> {
   const whatsapp = await employeeWhatsapp(q, employeeId);

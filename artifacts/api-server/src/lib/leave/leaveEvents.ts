@@ -2,7 +2,7 @@ import { flushOutbox } from '../attendance/attendanceService';
 import type { PoolLike } from '../attendance/db';
 import { loadSettings } from '../attendance/settings';
 import { loadWhatsAppConfig } from '../attendance/whatsappSender';
-import { notifyDirectorOfLeave, notifyEmployeeOfDecision, queueLeaveReply } from './leaveNotifications';
+import { notifyDirectorOfLeave, notifyEmployeeOfConversion, notifyEmployeeOfDecision, queueLeaveReply } from './leaveNotifications';
 import { notifyDirectorOfPermission, notifyEmployeeOfPermissionDecision } from './permissionNotifications';
 import { getPermissionItem } from './permissionStore';
 import { getRequestItem } from './requestQueries';
@@ -30,6 +30,14 @@ export async function onLeaveDecided(pool: PoolLike, requestId: string): Promise
   const item = await getRequestItem(pool, requestId);
   if (!item) return;
   await notifyEmployeeOfDecision(pool, await loadSettings(pool), item);
+  await flushOutbox(deps(pool));
+}
+
+/** Days without pay became paid: tell the employee. */
+export async function onLeaveConverted(pool: PoolLike, requestId: string, extraDays: number): Promise<void> {
+  const item = await getRequestItem(pool, requestId);
+  if (!item) return;
+  await notifyEmployeeOfConversion(pool, await loadSettings(pool), item, extraDays);
   await flushOutbox(deps(pool));
 }
 

@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PageHeader } from '@/components/page-header';
 import { accessRequest } from '@/lib/access';
+import { BackupTimelineCard } from './backup-timeline';
 import { backupsKey, sizeText, typeText, useBackups, whenText, type Backup } from './backup-data';
 
 export function BackupTable({ backups, onDownload, busyId }: { backups: Backup[]; onDownload(b: Backup): void; busyId: string | null }) {
@@ -41,18 +42,21 @@ export function BackupTable({ backups, onDownload, busyId }: { backups: Backup[]
 
 export default function BackupsPage() {
   const client = useQueryClient();
-  const [asked, setAsked] = useState(false);
+  const [asked, setAsked] = useState<Date | null>(null);
   // After "Back up now" the list is checked every 30 seconds while this page is open.
-  const list = useBackups(true, asked ? 30_000 : false);
+  const list = useBackups(true, asked ? 15_000 : false);
   const start = useMutation({
     mutationFn: () => accessRequest('/backups/run', 'POST', {}),
-    onSuccess: () => { setAsked(true); void client.invalidateQueries({ queryKey: backupsKey }); },
+    onSuccess: () => { setAsked(new Date()); void client.invalidateQueries({ queryKey: backupsKey }); },
   });
   const download = useMutation({
     mutationFn: (b: Backup) => accessRequest<{ url: string }>(`/backups/${b.id}/download`),
     onSuccess: ({ url }) => { window.location.assign(url); },
   });
   const failed = start.error ?? download.error;
+  // Running until a backup newer than the moment of the request appears in the list.
+  const finished = Boolean(asked && list.data?.backups.some(b => new Date(b.createdAt).getTime() >= asked.getTime() - 60_000));
+  const running = asked && !finished ? { since: asked } : null;
   const lastGood = list.data?.backups.find(b => b.status === 'OK');
 
   return (
@@ -63,12 +67,13 @@ export default function BackupsPage() {
         actions={<Button disabled={!list.data || start.isPending} onClick={() => start.mutate()}>{start.isPending ? 'Starting…' : 'Back up now'}</Button>}
       />
       {list.data?.environment === 'test' && <Alert><AlertDescription>This is the test site. The nightly run covers the live site only; use "Back up now" here.</AlertDescription></Alert>}
-      {asked && <Alert><AlertDescription data-testid="backup-started">Backup started. It usually appears in this list within a few minutes.</AlertDescription></Alert>}
+      {asked && !finished && <Alert><AlertDescription data-testid="backup-started">Backup started. It usually appears in this list within a few minutes.</AlertDescription></Alert>}
       {list.data?.warning && !asked && <Alert variant="destructive"><AlertDescription>{list.data.warning}</AlertDescription></Alert>}
       {failed && <Alert variant="destructive" role="alert"><AlertDescription>{failed.message}</AlertDescription></Alert>}
       {list.isLoading ? <Skeleton className="h-40 w-full" />
         : list.error ? <Alert variant="destructive" role="alert"><AlertDescription>{list.error.message}</AlertDescription></Alert>
-        : list.data && (
+        : list.data && (<>
+          <BackupTimelineCard backups={list.data.backups} environment={list.data.environment} running={running} />
           <Card>
             <CardContent className="space-y-3 pt-4">
               <p className="text-sm text-muted-foreground">Last successful backup: <span className="font-medium text-foreground">{lastGood ? whenText(lastGood.createdAt) : 'none yet'}</span>. Copies are kept for 30 days, and one a month for 12 months.</p>
@@ -76,7 +81,7 @@ export default function BackupsPage() {
               <p className="text-xs text-muted-foreground">A downloaded file is encrypted and needs the backup password to open. Restore is not available yet.</p>
             </CardContent>
           </Card>
-        )}
+        </>)}
     </div>
   );
 }

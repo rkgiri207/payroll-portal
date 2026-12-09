@@ -33,6 +33,7 @@ import { applyChange, locksForCampus, previewChange } from '../lib/attendance/sh
 import {
   applyAssign, createGroup, deleteGroup, listEmployeeShifts, listGroups, previewAssign, removeUpcoming, renameGroup, validateAssign, validateGroupName,
 } from '../lib/attendance/shiftGroups';
+import { applyBulk, planBulk, validateBulk } from '../lib/attendance/bulkPresent';
 import { addManualEntry, cancelEvent, correctEventTime, validateCorrection, validateCancel, validateManualEntry } from '../lib/attendance/manualEntry';
 import { employeeMonthSheets, fileSafe, tablesToXlsx } from '../lib/leave/reportExcel';
 import { weekdayOf } from '../lib/leave/calendar';
@@ -502,6 +503,27 @@ router.post('/employees/:id/attendance', handle(async (req, res) => {
   if (!v.ok) return bad(res, v.error);
   const outcome = await addManualEntry(db, { ...v.value, employeeId: id, userId, now: new Date() });
   if (!outcome.ok) return bad(res, outcome.message, outcome.code === 'NOT_FOUND' ? 404 : 409);
+  res.status(201).json(outcome);
+}));
+
+/** What marking every working day present would do, day by day. Only the Director. Saves nothing. */
+router.post('/bulk-present/preview', handle(async (req, res) => {
+  if (actorOf(res).role !== 'DIRECTOR') return bad(res, 'Only the Director can mark attendance', 403);
+  const v = validateBulk({ ...req.body, reason: req.body?.reason || 'preview only' });
+  if (!v.ok) return bad(res, v.error);
+  const plan = await planBulk(db, v.value, new Date());
+  if (!plan.ok) return bad(res, plan.message, 409);
+  res.json(plan);
+}));
+
+/** Mark every working day present for one employee, one campus or everyone. Only the Director; a reason is required. */
+router.post('/bulk-present', handle(async (req, res) => {
+  const { userId, role } = actorOf(res);
+  if (role !== 'DIRECTOR') return bad(res, 'Only the Director can mark attendance', 403);
+  const v = validateBulk(req.body);
+  if (!v.ok) return bad(res, v.error);
+  const outcome = await applyBulk(db, { ...v.value, userId, now: new Date() });
+  if (!outcome.ok) return bad(res, outcome.message, 409);
   res.status(201).json(outcome);
 }));
 

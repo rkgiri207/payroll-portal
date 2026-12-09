@@ -92,6 +92,9 @@ const ATTENDANCE_NAV: NavEntry[] = [
   },
 ]
 
+// Only the Director sees this item (the page and the server check it again).
+const BULK_NAV: NavLinkItem = { href: "/attendance/bulk", label: "Mark all days present", icon: ClipboardCheck, hint: "For days attendance could not be recorded" }
+
 const isActivePath = (location: string, href: string) =>
   location === href || (href === "/payroll" && location.startsWith("/payroll/runs/")) ||
   (href === "/attendance" && location.startsWith("/attendance/employees/"))
@@ -117,6 +120,9 @@ export function LayoutShell({ children }: { children: ReactNode }) {
   const failuresSeenAt = useFailuresSeenAt()
   const failedReplies = unseenFailures(waiting.data?.alertProblems ?? [], failuresSeenAt, Date.now())
   const pendingRequests = (waiting.data?.leave.pendingLeave ?? 0) + (waiting.data?.leave.pendingPermission ?? 0)
+  const isDirector = attendanceAccess.data?.role === "DIRECTOR"
+  const withDirectorItems = (entry: NavEntry): NavEntry =>
+    isGroup(entry) && entry.label === "Attendance" && isDirector ? { ...entry, items: [...entry.items, BULK_NAV] } : entry
   const withBadges = (entry: NavEntry): NavEntry => {
     if (!isGroup(entry)) return entry
     const items = entry.items.map(i => i.href === "/attendance/messages" ? { ...i, badge: failedReplies } : i.href === "/leave/requests" ? { ...i, badge: pendingRequests } : i)
@@ -126,7 +132,7 @@ export function LayoutShell({ children }: { children: ReactNode }) {
   const navItems: NavEntry[] = isStaff ? allowed.map(p => ({ href: p.href, label: p.label, icon: p.key === "reports" ? FileSpreadsheet : ClipboardCheck })) : [
     DASHBOARD_NAV,
     { label: "Payroll", icon: Banknote, items: [...PAYROLL_ITEMS, ...(calcAccess.data ? [CALC_NAV] : [])] },
-    ...(attendanceAccess.data ? [EMPLOYEES_NAV, ...ATTENDANCE_NAV.map(withBadges)] : []),
+    ...(attendanceAccess.data ? [EMPLOYEES_NAV, ...ATTENDANCE_NAV.map(withDirectorItems).map(withBadges)] : []),
   ]
   const palettePages = navItems.flatMap(e => isGroup(e) ? e.items.map(i => ({ href: i.href, label: i.label, group: e.label })) : [{ href: e.href, label: e.label }])
   

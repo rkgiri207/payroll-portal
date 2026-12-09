@@ -4,7 +4,11 @@ import { accessRequest } from '@/lib/access';
 export interface Backup {
   id: string; createdAt: string; kind: 'nightly' | 'manual'; status: 'OK' | 'FAILED'; size: number | null; reason: string | null; monthly: boolean;
 }
-export interface BackupList { environment: 'test' | 'production'; backups: Backup[]; warning: string | null }
+export interface Restore {
+  id: string; backupId: string; startedAt: string; status: 'RUNNING' | 'OK' | 'FAILED'; step: string;
+  safetyBackupId: string | null; finishedAt: string | null; reason: string | null;
+}
+export interface BackupList { environment: 'test' | 'production'; backups: Backup[]; warning: string | null; restores: Restore[] }
 
 export const backupsKey = ['backups'] as const;
 export const useBackups = (enabled = true, refetchInterval: number | false = false) =>

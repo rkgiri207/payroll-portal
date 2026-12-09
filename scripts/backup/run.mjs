@@ -29,12 +29,12 @@ export function readConfig(env) {
 export const run = async (command, args, options = {}) =>
   (await execFileAsync(command, args, { maxBuffer: 64 * 1024 * 1024, ...options })).stdout;
 
-function storageClient(config, fetcher) {
+export function storageClient(config, fetcher) {
   const base = `${config.SUPABASE_URL.replace(/\/$/, '')}/storage/v1`;
   const headers = { apikey: config.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${config.SUPABASE_SERVICE_ROLE_KEY}` };
   const call = async (path, init = {}) => {
     const response = await fetcher(base + path, { ...init, headers: { ...headers, ...init.headers }, signal: AbortSignal.timeout(120_000) });
-    if (!response.ok) throw new Error(`Reading uploaded files failed (${response.status})`);
+    if (!response.ok) throw new Error(`Uploaded-file storage answered ${response.status}`);
     return response;
   };
   async function listFiles(bucket, prefix = '') {
@@ -56,11 +56,13 @@ function storageClient(config, fetcher) {
   return {
     buckets: async () => (await (await call('/bucket')).json()).map(b => b.id),
     listFiles,
+    createBucket: id => call('/bucket', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, name: id, public: false }) }),
+    upload: (bucket, path, body) => call(`/object/${encodeURIComponent(bucket)}/${path.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'x-upsert': 'true' }, body }),
     download: async (bucket, path) => Buffer.from(await (await call(`/object/${encodeURIComponent(bucket)}/${path.split('/').map(encodeURIComponent).join('/')}`)).arrayBuffer()),
   };
 }
 
-function r2Client(config, exec) {
+export function r2Client(config, exec) {
   const env = {
     ...process.env,
     AWS_ACCESS_KEY_ID: config.R2_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY: config.R2_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION: 'auto',
@@ -79,6 +81,14 @@ function r2Client(config, exec) {
   };
 }
 
+/** A short fingerprint of every table and column, so a restore can refuse data from a different layout. */
+export async function schemaHash(config, exec) {
+  const columns = await exec('psql', [config.DATABASE_URL, '--no-psqlrc', '--tuples-only', '--no-align', '--command',
+    "select table_name || '.' || column_name || ':' || udt_name from information_schema.columns where table_schema = 'public' order by 1"]);
+  if (!columns.trim()) throw new Error('The database looks empty');
+  return createHash('sha256').update(columns.replace(/\r/g, '').trim()).digest('hex').slice(0, 16);
+}
+
 async function collect(config, work, storage, exec) {
   const data = join(work, 'data');
   await mkdir(data, { recursive: true });
@@ -86,9 +96,7 @@ async function collect(config, work, storage, exec) {
   await exec('pg_dump', ['--dbname', config.DATABASE_URL, '--format=custom', '--schema=public', '--no-owner', '--no-privileges', '--file', dump]);
   // Proves the dump can be read back.
   await exec('pg_restore', ['--list', dump]);
-  const columns = await exec('psql', [config.DATABASE_URL, '--no-psqlrc', '--tuples-only', '--no-align', '--command',
-    "select table_name || '.' || column_name || ':' || udt_name from information_schema.columns where table_schema = 'public' order by 1"]);
-  if (!columns.trim()) throw new Error('The database looks empty');
+  const schema = await schemaHash(config, exec);
 
   let files = 0;
   for (const bucket of await storage.buckets()) {
@@ -100,7 +108,7 @@ async function collect(config, work, storage, exec) {
       files += 1;
     }
   }
-  return { files, schema: createHash('sha256').update(columns.replace(/\r/g, '').trim()).digest('hex').slice(0, 16) };
+  return { files, schema };
 }
 
 async function prune(r2, prefix, work, now) {

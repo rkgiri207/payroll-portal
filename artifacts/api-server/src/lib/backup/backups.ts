@@ -94,3 +94,49 @@ export async function startBackup(s: BackupSettings, fetcher: Fetch = fetch): Pr
   });
   if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
 }
+
+export interface Restore {
+  id: string; backupId: string; startedAt: string; status: 'RUNNING' | 'OK' | 'FAILED'; step: string;
+  safetyBackupId: string | null; finishedAt: string | null; reason: string | null;
+}
+
+export const RESTORE_ID = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z-restore$/;
+export const newRestoreId = (now = new Date()): string => `${now.toISOString().slice(0, 19).replace(/:/g, '-')}Z-restore`;
+
+/** A restore that reports nothing for this long is treated as dead (the job's own limit is 90 minutes). */
+const STALE_MS = 2 * 3_600_000;
+
+/** Newest first, at most the latest five. Records live in storage because a restore replaces the database. */
+export async function listRestores(s: BackupSettings, fetcher: Fetch = fetch, now = new Date()): Promise<Restore[]> {
+  const prefix = `${s.environment}/restores/`;
+  const xml = await read(s, '', { 'list-type': '2', prefix }, fetcher);
+  const ids = [...xml.matchAll(/<Key>([^<]+)<\/Key>/g)].map(m => m[1]!).filter(k => k.endsWith('.json'))
+    .map(k => k.slice(prefix.length, -5)).filter(id => RESTORE_ID.test(id)).sort().reverse().slice(0, 5);
+  const found = await Promise.all(ids.map(async (id): Promise<Restore | null> => {
+    try {
+      const m = JSON.parse(await read(s, `${prefix}${id}.json`, {}, fetcher)) as Record<string, unknown>;
+      if (typeof m.startedAt !== 'string' || typeof m.backupId !== 'string') return null;
+      const text = (v: unknown) => (typeof v === 'string' ? v : null);
+      let status: Restore['status'] = m.status === 'OK' ? 'OK' : m.status === 'FAILED' ? 'FAILED' : 'RUNNING';
+      let reason = text(m.reason);
+      if (status === 'RUNNING' && now.getTime() - Date.parse(m.startedAt) > STALE_MS) {
+        status = 'FAILED';
+        reason = 'The restore stopped reporting. Check the Actions page on GitHub.';
+      }
+      return { id, backupId: m.backupId, startedAt: m.startedAt, status, step: text(m.step) ?? '', safetyBackupId: text(m.safetyBackupId), finishedAt: text(m.finishedAt), reason };
+    } catch {
+      return null;
+    }
+  }));
+  return found.filter((r): r is Restore => r !== null);
+}
+
+export async function startRestore(s: BackupSettings, backupId: string, restoreId: string, fetcher: Fetch = fetch): Promise<void> {
+  const response = await fetcher(`https://api.github.com/repos/${s.github.repo}/actions/workflows/restore.yml/dispatches`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${s.github.token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'backup-button', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ref: s.github.ref, inputs: { environment: s.environment, backup_id: backupId, restore_id: restoreId } }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
+}

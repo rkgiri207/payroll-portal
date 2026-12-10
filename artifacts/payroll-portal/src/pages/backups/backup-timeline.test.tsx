@@ -55,3 +55,12 @@ test('a running backup shows its real step, and the next nightly time stays visi
   assert.match(html, /data-state="later"[^>]*>[^<]*Encrypting and saving/);
   assert.match(html, /Next nightly backup:[\s\S]*1:00 AM/);
 });
+
+test('a backup that is still running is shown as running, not failed; a good one the same day wins', () => {
+  const now = new Date('2026-12-10T12:00:00Z');
+  const days = timelineDays([{ createdAt: '2026-12-10T08:00:00Z', status: 'FAILED', kind: 'manual' }, { createdAt: '2026-12-10T11:55:00Z', status: 'RUNNING', kind: 'manual' }], now);
+  assert.equal(days[13].state, 'RUNNING');
+  assert.match(renderToStaticMarkup(<Timeline days={days} />), /Running/);
+  const done = timelineDays([{ createdAt: '2026-12-10T08:00:00Z', status: 'OK', kind: 'manual' }, { createdAt: '2026-12-10T11:55:00Z', status: 'RUNNING', kind: 'manual' }], now);
+  assert.equal(done[13].state, 'OK');
+});

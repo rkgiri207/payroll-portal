@@ -23,7 +23,7 @@ export function clock(ms: number): string {
 /** The date in India of an instant, as YYYY-MM-DD. */
 export const istDate = (value: Date | string): string => new Date(new Date(value).getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
 
-export type DayState = 'OK' | 'FAILED' | 'NONE';
+export type DayState = 'OK' | 'RUNNING' | 'FAILED' | 'NONE';
 export interface TimelineDay { date: string; state: DayState; manual: boolean }
 
 /** The last `days` days (India dates), oldest first. A day is good when any backup that day worked. */
@@ -35,7 +35,7 @@ export function timelineDays(backups: Pick<Backup, 'createdAt' | 'status' | 'kin
     const same = backups.filter(b => istDate(b.createdAt) === date);
     out.push({
       date,
-      state: same.some(b => b.status === 'OK') ? 'OK' : same.length > 0 ? 'FAILED' : 'NONE',
+      state: same.some(b => b.status === 'OK') ? 'OK' : same.some(b => b.status === 'RUNNING') ? 'RUNNING' : same.length > 0 ? 'FAILED' : 'NONE',
       manual: same.some(b => b.kind === 'manual'),
     });
   }
@@ -45,9 +45,10 @@ export function timelineDays(backups: Pick<Backup, 'createdAt' | 'status' | 'kin
 const SHORT_MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const shortDay = (date: string) => `${Number(date.slice(8, 10))} ${SHORT_MONTH[Number(date.slice(5, 7)) - 1]}`;
 
-const STATE_TEXT: Record<DayState, string> = { OK: 'Backed up', FAILED: 'Failed', NONE: 'No backup' };
+const STATE_TEXT: Record<DayState, string> = { OK: 'Backed up', RUNNING: 'Running', FAILED: 'Failed', NONE: 'No backup' };
 const STATE_CLASS: Record<DayState, string> = {
   OK: 'border-green-600 bg-green-600/20 text-green-700 dark:text-green-400',
+  RUNNING: 'border-primary bg-primary/10 text-primary',
   FAILED: 'border-destructive bg-destructive/15 text-destructive',
   NONE: 'border-dashed text-muted-foreground',
 };

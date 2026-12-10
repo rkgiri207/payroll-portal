@@ -55,6 +55,18 @@ export function RestoreDialog({ backup, site, busy, error, onCancel, onConfirm }
 
 const STEPS = ['Checking the chosen backup', 'Saving a safety backup of the current data', 'Downloading and opening the chosen backup', 'Putting the database data back', 'Putting the uploaded files back'];
 
+/** What a failed restore says, and what it means for the data, depending on how far it got. */
+export function failureText(r: Pick<Restore, 'reason' | 'step'>): string {
+  const reason = (r.reason ?? 'unknown reason').trim().replace(/\.+$/, '');
+  const at = STEPS.indexOf(r.step);
+  // The reason may already say nothing was changed; do not say it twice.
+  if (/nothing was changed/i.test(reason)) return `${reason}.`;
+  if (at >= 0 && at < 3) return `${reason}. Nothing was changed.`;
+  if (at === 3) return `${reason}. The data is loaded all-or-nothing, so it was most likely not changed. Check the Actions page on GitHub.`;
+  if (at === 4) return `${reason}. The database data was put back, but some uploaded files may not have been. Check the Actions page on GitHub.`;
+  return `${reason}.`;
+}
+
 /** Shows the latest restore: a timer while it runs, then the result. `waiting` is a restore just requested that has not reported yet. */
 export function RestoreStatus({ restore, waiting, now }: { restore: Restore | null; waiting: Date | null; now: Date }) {
   if (!restore && !waiting) return null;
@@ -83,7 +95,7 @@ export function RestoreStatus({ restore, waiting, now }: { restore: Restore | nu
       <AlertDescription>
         {restore.status === 'OK'
           ? `Restore finished. The data and files from the ${whenText(restore.backupId.slice(0, 10).concat('T', restore.backupId.slice(11, 19).replace(/-/g, ':'), 'Z'))} backup are back.${safety} You may need to log in again.`
-          : `Restore failed: ${restore.reason ?? 'unknown reason'}. The data was not changed unless the step reached "Putting the database data back", which is all-or-nothing.${safety}`}
+          : `Restore failed: ${failureText(restore)}${safety}`}
       </AlertDescription>
     </Alert>
   );

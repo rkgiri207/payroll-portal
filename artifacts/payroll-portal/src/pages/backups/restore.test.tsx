@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { BackupTable } from './index';
-import { canRestore, RestoreStatus } from './restore';
+import { canRestore, failureText, RestoreStatus } from './restore';
 import type { Backup, Restore } from './backup-data';
 
 const b = (id: string, over: Partial<Backup> = {}): Backup => ({ id, createdAt: '2026-12-07T19:30:00Z', kind: 'nightly', status: 'OK', size: 1024 * 1024, reason: null, monthly: false, step: null, ...over });
@@ -32,4 +32,13 @@ test('a running restore shows its step and a timer; a finished one says what hap
   assert.match(failed, /Restore failed: layout has changed/);
   assert.match(renderToStaticMarkup(<RestoreStatus restore={null} waiting={new Date('2026-12-09T14:03:00Z')} now={now} />), /Waiting for it to start/);
   assert.equal(renderToStaticMarkup(<RestoreStatus restore={null} waiting={null} now={now} />), '');
+});
+
+test('a failed restore says what it means for the data, without repeating itself', () => {
+  assert.equal(failureText({ reason: 'The layout has changed. Nothing was changed.', step: 'Checking the chosen backup' }), 'The layout has changed. Nothing was changed.');
+  assert.equal(failureText({ reason: 'Could not open the file', step: 'Downloading and opening the chosen backup' }), 'Could not open the file. Nothing was changed.');
+  assert.match(failureText({ reason: 'A statement failed', step: 'Putting the database data back' }), /all-or-nothing/);
+  assert.match(failureText({ reason: 'Storage answered 500', step: 'Putting the uploaded files back' }), /database data was put back/);
+  assert.equal(failureText({ reason: null, step: '' }), 'unknown reason.');
+  assert.doesNotMatch(failureText({ reason: 'x.', step: 'Checking the chosen backup' }), /\.\./);
 });

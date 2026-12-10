@@ -148,8 +148,10 @@ export function installSessionExpirationInterceptor(): void {
     const response = await originalFetch(input, init);
 
     if (response.status === 401 && isSameOriginApiRequest(input)) {
+      // Someone who was never signed in on this tab (just opened the site) is sent to the login page without a scary message.
+      const hadSession = getSessionDeadline() !== null;
       clearSessionDeadline();
-      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { hadSession } }));
     }
 
     return response;

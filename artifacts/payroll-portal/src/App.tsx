@@ -119,17 +119,20 @@ function SessionExpirationHandler() {
       redirectingRef.current = false;
     }
 
-    const handleSessionExpired = () => {
+    const handleSessionExpired = (event: Event) => {
       if (location === '/login' || redirectingRef.current) return;
+      const neverSignedIn = (event as CustomEvent<{ hadSession?: boolean }>).detail?.hadSession === false;
 
       redirectingRef.current = true;
       clearSessionDeadline();
       queryClient.clear();
-      toast({
-        title: 'Session expired',
-        description: 'Your session has expired. Please log in again.',
-        variant: 'destructive',
-      });
+      if (!neverSignedIn) {
+        toast({
+          title: 'Session expired',
+          description: 'Your session has expired. Please log in again.',
+          variant: 'destructive',
+        });
+      }
       setLocation('/login');
     };
 

@@ -6,6 +6,7 @@ import { loadSettings } from '../attendance/settings';
 import { approveLeave, rejectLeave, type DecisionResult } from './decisionService';
 import { dayRangeText, notifyEmployeeOfDecision, queueDirectorReply, splitText } from './leaveNotifications';
 import { parseDecisionPayload } from './leaveTemplates';
+import { notifyHmOfLeaveOutcome, notifyHmOfPermissionOutcome } from './hmNotifications';
 import { notifyEmployeeOfPermissionDecision, permissionWhen } from './permissionNotifications';
 import { approvePermission, rejectPermission, type PermissionDecision } from './permissionService';
 import { getPermissionItem } from './permissionStore';
@@ -75,10 +76,10 @@ export async function handleDirectorMessage(pool: PoolLike, message: InboundMess
     });
     if (kind === 'LEAVE') {
       const item = await getRequestItem(pool, requestId);
-      if (item) await notifyEmployeeOfDecision(pool, settings, item);
+      if (item) { await notifyEmployeeOfDecision(pool, settings, item); await notifyHmOfLeaveOutcome(pool, settings, item); }
     } else {
       const item = await getPermissionItem(pool, requestId);
-      if (item) await notifyEmployeeOfPermissionDecision(pool, settings, item);
+      if (item) { await notifyEmployeeOfPermissionDecision(pool, settings, item); await notifyHmOfPermissionOutcome(pool, settings, item); }
     }
     await reply(`${approved ? 'Approved' : 'Not approved'}: ${info.who}, ${info.done}. ${info.who} has been told.`, 'done');
   };

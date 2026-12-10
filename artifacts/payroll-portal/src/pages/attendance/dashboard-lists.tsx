@@ -316,7 +316,7 @@ export function AlertProblems({ items }: { items: AlertProblem[] }) {
             <TableRow key={p.id} data-testid="alert-problem-row">
               <TableCell className="whitespace-nowrap">{formatTime(p.createdAt)}<div className="text-xs text-muted-foreground">{timeAgo(p.createdAt)}</div></TableCell>
               <TableCell>{alertKindLabel(p.kind)}{p.employeeName ? <div className="text-xs text-muted-foreground">{p.employeeName}</div> : null}</TableCell>
-              <TableCell>{p.recipientType === 'DIRECTOR' ? 'Director' : 'Employee'}</TableCell>
+              <TableCell>{p.recipientType === 'DIRECTOR' ? 'Director' : p.recipientType === 'HM' ? 'H.M.' : 'Employee'}</TableCell>
               <TableCell>{p.status === 'FAILED' ? <Badge variant="destructive">Failed</Badge> : <Badge variant="warning">Retrying ({p.attempts})</Badge>}</TableCell>
               <TableCell className="max-w-xs text-xs text-muted-foreground">{p.lastError ?? '—'}</TableCell>
             </TableRow>

@@ -10,7 +10,8 @@ import { placeholderCount, sanitizeParam } from '../attendance/templates';
  * The template names are settings, editable in the app.
  */
 
-export type LeaveTemplateKey = 'leaveRequest' | 'leaveDecision' | 'permissionRequest' | 'permissionDecision';
+export type LeaveTemplateKey = 'leaveRequest' | 'leaveDecision' | 'permissionRequest' | 'permissionDecision'
+  | 'hmLeaveRequest' | 'hmPermissionRequest' | 'hmLeaveOutcome' | 'hmPermissionOutcome';
 
 interface Definition {
   defaultName: string;
@@ -43,6 +44,31 @@ export const LEAVE_TEMPLATES: Record<LeaveTemplateKey, Definition> = {
     defaultName: 'permission_decision',
     body: 'Permission update: your permission request for {{1}} from {{2}} to {{3}} was {{4}}. {{5}} This is an automated message.',
     examples: ['07 Sep 2026', '10:00 AM', '11:00 AM', 'approved', 'No further action is needed.'],
+    buttons: [],
+  },
+  // For the campus Head Master: information only, no buttons. New names, so no existing template is touched.
+  hmLeaveRequest: {
+    defaultName: 'hm_leave_request',
+    body: 'Leave request for your information: {{1}} (ID {{2}}) at {{3}} has asked for {{4}} on {{5}} ({{6}}). Reason: {{7}}. The Director will decide. This is an automated alert.',
+    examples: ['Asha Rao', 'T001', 'Main Campus', 'Casual Leave', '07 Sep 2026 to 08 Sep 2026', '2 days: 2 paid, 0 without pay', 'Family function'],
+    buttons: [],
+  },
+  hmPermissionRequest: {
+    defaultName: 'hm_permission_request',
+    body: 'Permission request for your information: {{1}} (ID {{2}}) at {{3}} has asked for permission on {{4}} from {{5}} to {{6}} ({{7}}). Reason: {{8}}. The Director will decide. This is an automated alert.',
+    examples: ['Asha Rao', 'T001', 'Main Campus', '07 Sep 2026', '10:00 AM', '11:00 AM', '60 minutes', 'Doctor appointment'],
+    buttons: [],
+  },
+  hmLeaveOutcome: {
+    defaultName: 'hm_leave_outcome',
+    body: 'Leave update: the {{1}} request of {{2}} (ID {{3}}) at {{4}} for {{5}} was {{6}}. {{7}} This is an automated message.',
+    examples: ['Casual Leave', 'Asha Rao', 'T001', 'Main Campus', '07 Sep 2026 to 08 Sep 2026', 'approved', 'All days are paid.'],
+    buttons: [],
+  },
+  hmPermissionOutcome: {
+    defaultName: 'hm_permission_outcome',
+    body: 'Permission update: the permission request of {{1}} (ID {{2}}) at {{3}} for {{4}} from {{5}} to {{6}} was {{7}}. {{8}} This is an automated message.',
+    examples: ['Asha Rao', 'T001', 'Main Campus', '07 Sep 2026', '10:00 AM', '11:00 AM', 'approved', 'No further action is needed.'],
     buttons: [],
   },
 };

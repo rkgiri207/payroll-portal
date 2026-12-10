@@ -18,19 +18,21 @@ export interface CampusRow {
   id: number; code: string; name: string; address: string | null;
   latitude: number | null; longitude: number | null; geofenceRadiusM: number;
   requiredAccuracyM: number | null; isActive: boolean; shiftCount: number; employeeCount: number;
+  hmName: string | null; hmWhatsapp: string | null;
 }
 
 const CAMPUS_COLUMNS = `c.id, c.code, c.name, c.address, c.latitude::float8 as latitude, c.longitude::float8 as longitude,
-  c.geofence_radius_m, c.required_accuracy_m, c.is_active`;
+  c.geofence_radius_m, c.required_accuracy_m, c.is_active, c.hm_name, c.hm_whatsapp_e164`;
 
 interface RawCampus {
   id: number; code: string; name: string; address: string | null; latitude: number | null; longitude: number | null;
   geofence_radius_m: number; required_accuracy_m: number | null; is_active: boolean; shift_count?: number; employee_count?: number;
+  hm_name: string | null; hm_whatsapp_e164: string | null;
 }
 const toCampus = (r: RawCampus): CampusRow => ({
   id: r.id, code: r.code, name: r.name, address: r.address, latitude: r.latitude, longitude: r.longitude,
   geofenceRadiusM: r.geofence_radius_m, requiredAccuracyM: r.required_accuracy_m, isActive: r.is_active,
-  shiftCount: r.shift_count ?? 0, employeeCount: r.employee_count ?? 0,
+  shiftCount: r.shift_count ?? 0, employeeCount: r.employee_count ?? 0, hmName: r.hm_name, hmWhatsapp: r.hm_whatsapp_e164,
 });
 
 export async function listCampuses(q: Queryable, today: string): Promise<CampusRow[]> {
@@ -53,9 +55,9 @@ export async function getCampusRow(q: Queryable, id: number): Promise<CampusRow 
 export async function createCampus(q: Queryable, input: CampusInput): Promise<StoreResult<CampusRow>> {
   try {
     const { rows } = await q.query<{ id: number }>(
-      `insert into campuses (code, name, address, latitude, longitude, geofence_radius_m, required_accuracy_m, is_active)
-       values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
-      [input.code, input.name, input.address, input.latitude, input.longitude, input.geofenceRadiusM, input.requiredAccuracyM, input.isActive],
+      `insert into campuses (code, name, address, latitude, longitude, geofence_radius_m, required_accuracy_m, is_active, hm_name, hm_whatsapp_e164)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
+      [input.code, input.name, input.address, input.latitude, input.longitude, input.geofenceRadiusM, input.requiredAccuracyM, input.isActive, input.hmName, input.hmWhatsapp],
     );
     const created = await getCampusRow(q, rows[0].id);
     return created ? okay(created) : failed('Could not read the new campus');
@@ -71,9 +73,9 @@ export async function updateCampus(q: Queryable, id: number, input: CampusInput)
   try {
     await q.query(
       `update campuses set code = $2, name = $3, address = $4, latitude = $5, longitude = $6,
-              geofence_radius_m = $7, required_accuracy_m = $8, is_active = $9, updated_at = now()
+              geofence_radius_m = $7, required_accuracy_m = $8, is_active = $9, hm_name = $10, hm_whatsapp_e164 = $11, updated_at = now()
         where id = $1`,
-      [id, input.code, input.name, input.address, input.latitude, input.longitude, input.geofenceRadiusM, input.requiredAccuracyM, input.isActive],
+      [id, input.code, input.name, input.address, input.latitude, input.longitude, input.geofenceRadiusM, input.requiredAccuracyM, input.isActive, input.hmName, input.hmWhatsapp],
     );
   } catch (error) {
     if (pgCode(error) === PG_UNIQUE_VIOLATION) return failed('That campus code is already in use');
@@ -496,14 +498,14 @@ export async function listPendingReview(q: Queryable, sinceDate: string, limit =
 }
 
 export interface AlertProblem {
-  id: string; kind: string; status: string; recipientType: 'DIRECTOR' | 'EMPLOYEE'; employeeName: string | null;
+  id: string; kind: string; status: string; recipientType: 'DIRECTOR' | 'EMPLOYEE' | 'HM'; employeeName: string | null;
   lastError: string | null; attempts: number; createdAt: Date;
 }
 
 /** Alerts that failed, or are still being retried: they stay visible so nothing is silently lost. */
 export async function listAlertProblems(q: Queryable, limit = 20): Promise<AlertProblem[]> {
   const { rows } = await q.query<{
-    id: string; kind: string; status: string; recipient_type: 'DIRECTOR' | 'EMPLOYEE'; employee_name: string | null;
+    id: string; kind: string; status: string; recipient_type: 'DIRECTOR' | 'EMPLOYEE' | 'HM'; employee_name: string | null;
     last_error: string | null; attempts: number; created_at: Date;
   }>(
     `select o.id, o.kind, o.status, o.recipient_type, e.employee_name, o.last_error, o.attempts, o.created_at

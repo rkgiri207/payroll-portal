@@ -5,10 +5,11 @@ export type OutboxKind =
   | 'HELP' | 'COMING_SOON' | 'CAMPUS_CHOICE'
   | 'DIRECTOR_CHECKIN' | 'DIRECTOR_CHECKOUT' | 'DIRECTOR_LATE' | 'DIRECTOR_EXCEPTION'
   | 'DIRECTOR_MISSING_OUT' | 'DIRECTOR_DIGEST' | 'DIRECTOR_LEAVE_REQUEST' | 'DIRECTOR_PERMISSION_REQUEST'
-  | 'LEAVE_INFO' | 'LEAVE_DECISION' | 'PERMISSION_DECISION' | 'DIRECTOR_INFO' | 'DAY_NOTICE';
+  | 'LEAVE_INFO' | 'LEAVE_DECISION' | 'PERMISSION_DECISION' | 'DIRECTOR_INFO' | 'DAY_NOTICE'
+  | 'HM_LEAVE_REQUEST' | 'HM_PERMISSION_REQUEST' | 'HM_LEAVE_OUTCOME' | 'HM_PERMISSION_OUTCOME';
 
 export interface NewOutboxMessage {
-  recipientType: 'DIRECTOR' | 'EMPLOYEE';
+  recipientType: 'DIRECTOR' | 'EMPLOYEE' | 'HM';
   recipientE164: string;
   employeeId?: number | null;
   eventId?: string | null;
@@ -46,7 +47,7 @@ export async function enqueueMessage(q: Queryable, m: NewOutboxMessage): Promise
 
 export interface OutboxMessage {
   id: string;
-  recipientType: 'DIRECTOR' | 'EMPLOYEE';
+  recipientType: 'DIRECTOR' | 'EMPLOYEE' | 'HM';
   recipientE164: string;
   kind: OutboxKind;
   deliveryMode: 'TEXT' | 'TEMPLATE';
@@ -68,7 +69,7 @@ export async function claimDueMessages(
   lockSeconds = 120,
 ): Promise<OutboxMessage[]> {
   const { rows } = await q.query<{
-    id: string; recipient_type: 'DIRECTOR' | 'EMPLOYEE'; recipient_e164: string; kind: OutboxKind;
+    id: string; recipient_type: 'DIRECTOR' | 'EMPLOYEE' | 'HM'; recipient_e164: string; kind: OutboxKind;
     delivery_mode: 'TEXT' | 'TEMPLATE'; template_name: string | null; template_language: string | null;
     payload: Record<string, unknown>; attempts: number; max_attempts: number;
   }>(

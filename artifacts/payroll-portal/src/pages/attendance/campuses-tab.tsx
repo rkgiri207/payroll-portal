@@ -17,17 +17,18 @@ import { errorText, keys, settingValue, useCampuses, useRefresh, useSettings } f
 
 interface Form {
   code: string; name: string; address: string; latitude: string; longitude: string;
-  radius: string; accuracy: string; isActive: boolean;
+  radius: string; accuracy: string; isActive: boolean; hmName: string; hmWhatsapp: string;
 }
 
 const emptyForm = (defaultRadius: number): Form => ({
-  code: '', name: '', address: '', latitude: '', longitude: '', radius: String(defaultRadius), accuracy: '', isActive: true,
+  code: '', name: '', address: '', latitude: '', longitude: '', radius: String(defaultRadius), accuracy: '', isActive: true, hmName: '', hmWhatsapp: '',
 });
 
 const fromCampus = (c: Campus): Form => ({
   code: c.code, name: c.name, address: c.address ?? '', latitude: c.latitude === null ? '' : String(c.latitude),
   longitude: c.longitude === null ? '' : String(c.longitude), radius: String(c.geofenceRadiusM),
   accuracy: c.requiredAccuracyM === null ? '' : String(c.requiredAccuracyM), isActive: c.isActive,
+  hmName: c.hmName ?? '', hmWhatsapp: c.hmWhatsapp ? c.hmWhatsapp.replace(/^91/, '') : '',
 });
 
 function CampusDialog(props: { campus: Campus | null; open: boolean; onClose(): void; defaultRadius: number; globalAccuracy: number }) {
@@ -46,6 +47,7 @@ function CampusDialog(props: { campus: Campus | null; open: boolean; onClose(): 
         code: form.code, name: form.name, address: form.address,
         latitude: form.latitude, longitude: form.longitude,
         geofenceRadiusM: form.radius, requiredAccuracyM: form.accuracy, isActive: form.isActive,
+        hmName: form.hmName, hmWhatsapp: form.hmWhatsapp,
       };
       return campus ? adminPatch(`/campuses/${campus.id}`, body) : adminPost('/campuses', body);
     },
@@ -97,6 +99,21 @@ function CampusDialog(props: { campus: Campus | null; open: boolean; onClose(): 
           <div className="space-y-1.5">
             <Label htmlFor="campus-address">Address (optional)</Label>
             <Input id="campus-address" value={form.address} onChange={e => set('address', e.target.value)} maxLength={300} />
+          </div>
+
+          <div className="space-y-2 rounded-md border p-3">
+            <Label>Head Master (H.M.) alerts (optional)</Label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="campus-hm-name">H.M. name</Label>
+                <Input id="campus-hm-name" value={form.hmName} onChange={e => set('hmName', e.target.value)} maxLength={100} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="campus-hm-whatsapp">H.M. WhatsApp number</Label>
+                <Input id="campus-hm-whatsapp" inputMode="tel" value={form.hmWhatsapp} onChange={e => set('hmWhatsapp', e.target.value)} placeholder="98765 43210" maxLength={20} />
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">This H.M. also receives leave and permission requests for this campus, and the Director's decision. They have no Approve or Reject buttons. Leave empty for no alerts.</p>
           </div>
 
           <div className="space-y-2 rounded-md border p-3">
@@ -177,7 +194,7 @@ export function CampusesTab() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Campus</TableHead><TableHead>Location</TableHead><TableHead>Distance</TableHead>
-                  <TableHead>Shifts</TableHead><TableHead>Employees</TableHead><TableHead>Status</TableHead><TableHead className="w-12" />
+                  <TableHead>Shifts</TableHead><TableHead>Employees</TableHead><TableHead>H.M. alerts</TableHead><TableHead>Status</TableHead><TableHead className="w-12" />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -192,6 +209,7 @@ export function CampusesTab() {
                     <TableCell>{c.geofenceRadiusM} m</TableCell>
                     <TableCell>{c.shiftCount === 0 ? <Badge variant="destructive">None</Badge> : c.shiftCount}</TableCell>
                     <TableCell>{c.employeeCount}</TableCell>
+                    <TableCell>{c.hmWhatsapp ? <span className="text-xs">{c.hmName || 'H.M.'} · ••••{c.hmWhatsapp.slice(-4)}</span> : <span className="text-xs text-muted-foreground">Not set</span>}</TableCell>
                     <TableCell>{c.isActive ? <Badge>Active</Badge> : <Badge variant="secondary">Inactive</Badge>}</TableCell>
                     <TableCell>
                       <Button variant="ghost" size="icon" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}><Pencil className="h-4 w-4" /></Button>

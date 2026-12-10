@@ -38,6 +38,9 @@ export interface CampusInput {
   geofenceRadiusM: number;
   requiredAccuracyM: number | null;
   isActive: boolean;
+  /** The campus Head Master, who also gets leave and permission alerts (no buttons). Both empty = none. */
+  hmName: string | null;
+  hmWhatsapp: string | null;
 }
 
 /** `defaults` supplies the radius when the admin leaves it blank (a setting, not hardcoded). */
@@ -74,9 +77,18 @@ export function validateCampus(body: unknown, defaults: { geofenceRadiusM: numbe
   }
   if (body.isActive !== undefined && typeof body.isActive !== 'boolean') return fail('Active must be true or false');
 
+  const hmName = text(body.hmName, 'H.M. name', 100, false);
+  if (!hmName.ok) return hmName;
+  let hmWhatsapp: string | null = null;
+  if (body.hmWhatsapp !== undefined && body.hmWhatsapp !== null && String(body.hmWhatsapp).trim() !== '') {
+    hmWhatsapp = typeof body.hmWhatsapp === 'string' ? toWhatsAppNumber(body.hmWhatsapp) : null;
+    if (!hmWhatsapp) return fail('Enter a valid 10-digit Indian mobile number for the H.M. (with or without +91)');
+  }
+
   return ok({
     code: code.value!.toUpperCase(), name: name.value!, address: address.value,
     latitude, longitude, geofenceRadiusM: radius, requiredAccuracyM, isActive: body.isActive !== false,
+    hmName: hmName.value, hmWhatsapp,
   });
 }
 

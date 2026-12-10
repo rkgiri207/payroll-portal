@@ -78,6 +78,8 @@ const ALERT_KINDS: Record<string, string> = {
   CAMPUS_CHOICE: 'Campus question', DIRECTOR_CHECKIN: 'Director: check-in', DIRECTOR_CHECKOUT: 'Director: check-out',
   DIRECTOR_LATE: 'Director: late arrival', DIRECTOR_EXCEPTION: 'Director: exception', DIRECTOR_MISSING_OUT: 'Director: missing check-out',
   DIRECTOR_DIGEST: 'Director: summary',
+  HM_LEAVE_REQUEST: 'H.M.: leave request', HM_PERMISSION_REQUEST: 'H.M.: permission request',
+  HM_LEAVE_OUTCOME: 'H.M.: leave decision', HM_PERMISSION_OUTCOME: 'H.M.: permission decision',
 };
 export const alertKindLabel = (kind: string): string => ALERT_KINDS[kind] ?? kind;
 

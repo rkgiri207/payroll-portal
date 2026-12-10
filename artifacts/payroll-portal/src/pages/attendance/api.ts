@@ -50,6 +50,7 @@ export interface Campus {
   id: number; code: string; name: string; address: string | null;
   latitude: number | null; longitude: number | null; geofenceRadiusM: number;
   requiredAccuracyM: number | null; isActive: boolean; shiftCount: number; employeeCount: number;
+  hmName: string | null; hmWhatsapp: string | null;
 }
 
 export interface Shift {
@@ -131,7 +132,7 @@ export interface FeedEvent {
 }
 
 export interface AlertProblem {
-  id: string; kind: string; status: string; recipientType: 'DIRECTOR' | 'EMPLOYEE'; employeeName: string | null;
+  id: string; kind: string; status: string; recipientType: 'DIRECTOR' | 'EMPLOYEE' | 'HM'; employeeName: string | null;
   lastError: string | null; attempts: number; createdAt: string;
 }
 

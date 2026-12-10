@@ -72,6 +72,11 @@ export function expired(manifests, now = new Date()) {
 export function safeReason(error, secrets = []) {
   let text = String(error?.message ?? error);
   for (const secret of secrets) if (secret) text = text.split(secret).join('[hidden]');
-  text = text.replace(/postgres(ql)?:\/\/\S+/gi, '[hidden]').replace(/\s+/g, ' ').trim();
-  return text.slice(0, 300);
+  text = text.replace(/postgres(ql)?:\/\/\S+/gi, '[hidden]');
+  // A failed command reports its long command line first and the real reason after it. Keep the start of the
+  // command and the reason, so the reason is never the part that is cut off.
+  const lines = text.split('\n');
+  if (/^Command failed:/.test(lines[0]) && lines.length > 1) text = `${lines[0].slice(0, 70)} ... ${lines.slice(1).join(' ')}`;
+  text = text.replace(/\s+/g, ' ').trim();
+  return text.length > 400 ? `${text.slice(0, 120)} ... ${text.slice(-270)}` : text;
 }

@@ -30,6 +30,7 @@ const PayrollCalcPage = lazy(() => import('@/pages/payroll-calc/index'));
 const AttendanceSetupPage = lazy(() => import('@/pages/attendance/setup'));
 const EmployeesPage = lazy(() => import('@/pages/employees/index'));
 const MessagesPage = lazy(() => import('@/pages/attendance/messages'));
+const BulkPresentPage = lazy(() => import('@/pages/attendance/bulk-present'));
 const AttendanceDashboardPage = lazy(() => import('@/pages/attendance/dashboard'));
 const EmployeeProfilePage = lazy(() => import('@/pages/attendance/employee-profile'));
 const HolidayCalendarPage = lazy(() => import('@/pages/attendance/holidays'));
@@ -88,6 +89,7 @@ function Router() {
             <Route path="/attendance/setup" component={AttendanceSetupPage} />
             <Route path="/employees" component={EmployeesPage} />
             <Route path="/attendance/messages" component={MessagesPage} />
+            <Route path="/attendance/bulk" component={BulkPresentPage} />
             <Route path="/attendance" component={AttendanceDashboardPage} />
             <Route path="/attendance/employees/:id" component={EmployeeProfilePage} />
             <Route path="/leave/calendar" component={HolidayCalendarPage} />
@@ -117,17 +119,20 @@ function SessionExpirationHandler() {
       redirectingRef.current = false;
     }
 
-    const handleSessionExpired = () => {
+    const handleSessionExpired = (event: Event) => {
       if (location === '/login' || redirectingRef.current) return;
+      const neverSignedIn = (event as CustomEvent<{ hadSession?: boolean }>).detail?.hadSession === false;
 
       redirectingRef.current = true;
       clearSessionDeadline();
       queryClient.clear();
-      toast({
-        title: 'Session expired',
-        description: 'Your session has expired. Please log in again.',
-        variant: 'destructive',
-      });
+      if (!neverSignedIn) {
+        toast({
+          title: 'Session expired',
+          description: 'Your session has expired. Please log in again.',
+          variant: 'destructive',
+        });
+      }
       setLocation('/login');
     };
 

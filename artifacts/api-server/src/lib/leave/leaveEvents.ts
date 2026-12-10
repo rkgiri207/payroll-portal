@@ -3,6 +3,7 @@ import type { PoolLike } from '../attendance/db';
 import { loadSettings } from '../attendance/settings';
 import { loadWhatsAppConfig } from '../attendance/whatsappSender';
 import { notifyDirectorOfLeave, notifyEmployeeOfConversion, notifyEmployeeOfDecision, notifyEmployeeOfTypeChange, queueLeaveReply } from './leaveNotifications';
+import { notifyHmOfLeave, notifyHmOfLeaveOutcome, notifyHmOfPermission, notifyHmOfPermissionOutcome } from './hmNotifications';
 import { notifyDirectorOfPermission, notifyEmployeeOfPermissionDecision } from './permissionNotifications';
 import { getPermissionItem } from './permissionStore';
 import { getRequestItem } from './requestQueries';
@@ -21,7 +22,9 @@ const deps = (pool: PoolLike) => ({ pool, wa: loadWhatsAppConfig(), env: process
 export async function onLeaveSubmitted(pool: PoolLike, requestId: string): Promise<void> {
   const item = await getRequestItem(pool, requestId);
   if (!item || item.status !== 'PENDING') return;
-  await notifyDirectorOfLeave(pool, await loadSettings(pool), item);
+  const settings = await loadSettings(pool);
+  await notifyDirectorOfLeave(pool, settings, item);
+  await notifyHmOfLeave(pool, settings, item);
   await flushOutbox(deps(pool));
 }
 
@@ -29,7 +32,9 @@ export async function onLeaveSubmitted(pool: PoolLike, requestId: string): Promi
 export async function onLeaveDecided(pool: PoolLike, requestId: string): Promise<void> {
   const item = await getRequestItem(pool, requestId);
   if (!item) return;
-  await notifyEmployeeOfDecision(pool, await loadSettings(pool), item);
+  const settings = await loadSettings(pool);
+  await notifyEmployeeOfDecision(pool, settings, item);
+  await notifyHmOfLeaveOutcome(pool, settings, item);
   await flushOutbox(deps(pool));
 }
 
@@ -60,7 +65,9 @@ export async function replyToEmployee(pool: PoolLike, employeeId: number, body: 
 export async function onPermissionSubmitted(pool: PoolLike, requestId: string): Promise<void> {
   const item = await getPermissionItem(pool, requestId);
   if (!item || item.status !== 'PENDING') return;
-  await notifyDirectorOfPermission(pool, await loadSettings(pool), item);
+  const settings = await loadSettings(pool);
+  await notifyDirectorOfPermission(pool, settings, item);
+  await notifyHmOfPermission(pool, settings, item);
   await flushOutbox(deps(pool));
 }
 
@@ -68,6 +75,8 @@ export async function onPermissionSubmitted(pool: PoolLike, requestId: string): 
 export async function onPermissionDecided(pool: PoolLike, requestId: string): Promise<void> {
   const item = await getPermissionItem(pool, requestId);
   if (!item) return;
-  await notifyEmployeeOfPermissionDecision(pool, await loadSettings(pool), item);
+  const settings = await loadSettings(pool);
+  await notifyEmployeeOfPermissionDecision(pool, settings, item);
+  await notifyHmOfPermissionOutcome(pool, settings, item);
   await flushOutbox(deps(pool));
 }

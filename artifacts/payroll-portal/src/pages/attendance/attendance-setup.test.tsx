@@ -56,8 +56,8 @@ const checklist: ChecklistItem[] = [
 const status = (items = checklist): SetupStatus => ({ items, ready: items.every(i => i.done) });
 
 const campuses: Campus[] = [
-  { id: 1, code: 'MAIN', name: 'Main Campus', address: null, latitude: 17.385044, longitude: 78.486671, geofenceRadiusM: 25, requiredAccuracyM: null, isActive: true, shiftCount: 1, employeeCount: 30 },
-  { id: 2, code: 'NORTH', name: 'North Campus', address: null, latitude: null, longitude: null, geofenceRadiusM: 40, requiredAccuracyM: 8, isActive: false, shiftCount: 0, employeeCount: 0 },
+  { id: 1, code: 'MAIN', name: 'Main Campus', address: null, latitude: 17.385044, longitude: 78.486671, geofenceRadiusM: 25, requiredAccuracyM: null, isActive: true, shiftCount: 1, employeeCount: 30, hmName: 'Test H.M.', hmWhatsapp: '919876543210' },
+  { id: 2, code: 'NORTH', name: 'North Campus', address: null, latitude: null, longitude: null, geofenceRadiusM: 40, requiredAccuracyM: 8, isActive: false, shiftCount: 0, employeeCount: 0, hmName: null, hmWhatsapp: null },
 ];
 
 const settingRows: SettingRow[] = [
@@ -143,6 +143,8 @@ test('campuses tab lists each campus with location, distance, shifts and status'
   assert.match(html, /None/);              // no shift yet
   assert.match(html, /Inactive/);
   assert.match(html, /Add campus/);
+  assert.match(html, /Test H\.M\. · ••••3210/);   // the H.M. is shown with the number hidden except its last 4 digits
+  assert.doesNotMatch(html, /9876543210/);
 });
 
 test('campuses tab with no campuses invites the first one', () => {

@@ -21,7 +21,7 @@ test('a campus needs a code and name; the radius default comes from settings', (
   const result = validateCampus({ code: ' main-1 ', name: ' Main Campus ' }, defaults);
   assert.deepEqual(result, { ok: true, value: {
     code: 'MAIN-1', name: 'Main Campus', address: null, latitude: null, longitude: null,
-    geofenceRadiusM: 25, requiredAccuracyM: null, isActive: true,
+    geofenceRadiusM: 25, requiredAccuracyM: null, isActive: true, hmName: null, hmWhatsapp: null,
   } });
   const custom = validateCampus({ code: 'N', name: 'North', geofenceRadiusM: '40', requiredAccuracyM: 8, latitude: '17.385', longitude: 78.4867, isActive: false }, defaults);
   assert.ok(custom.ok);
@@ -170,8 +170,18 @@ test('only the Director can change alert settings', () => {
 
 // ── Store rules ───────────────────────────────────────────────────────────────
 const uniqueViolation = () => Object.assign(new Error('duplicate key'), { code: '23505' });
-const campusRaw = { id: 5, code: 'M', name: 'Main', address: null, latitude: 17, longitude: 78, geofence_radius_m: 25, required_accuracy_m: null, is_active: true };
-const campusInput = { code: 'M', name: 'Main', address: null, latitude: 17, longitude: 78, geofenceRadiusM: 25, requiredAccuracyM: null, isActive: true };
+const campusRaw = { id: 5, code: 'M', name: 'Main', address: null, latitude: 17, longitude: 78, geofence_radius_m: 25, required_accuracy_m: null, is_active: true, hm_name: null, hm_whatsapp_e164: null };
+const campusInput = { code: 'M', name: 'Main', address: null, latitude: 17, longitude: 78, geofenceRadiusM: 25, requiredAccuracyM: null, isActive: true, hmName: null, hmWhatsapp: null };
+
+test('a campus can have an H.M. name and number; a bad number is refused', () => {
+  const good = validateCampus({ code: 'M', name: 'Main', hmName: ' Test H.M. ', hmWhatsapp: '98765 43210' }, defaults);
+  assert.ok(good.ok);
+  assert.deepEqual([good.value.hmName, good.value.hmWhatsapp], ['Test H.M.', '919876543210']);
+  const bad = validateCampus({ code: 'M', name: 'Main', hmWhatsapp: '12345' }, defaults);
+  assert.equal(bad.ok, false);
+  const none = validateCampus({ code: 'M', name: 'Main', hmWhatsapp: '' }, defaults);
+  assert.ok(none.ok && none.value.hmWhatsapp === null);
+});
 
 test('campus create: duplicate code gives a friendly error', async () => {
   const dup = new FakeDb().on(/insert into campuses/, () => { throw uniqueViolation(); });

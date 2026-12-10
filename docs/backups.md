@@ -2,7 +2,7 @@
 
 A GitHub job saves the database (all app tables) and every uploaded file, encrypts them and stores them in
 Cloudflare R2. The app's **Backups** page (Director only) lists them, starts one and downloads them.
-Restore from the app is not built yet.
+Restore: the Director presses Restore on a successful backup, types RESTORE and their password. The app starts the GitHub job restore.yml (scripts/backup/restore.mjs), which (1) refuses a backup whose table layout differs from the live database, (2) saves a safety backup first, (3) empties every public table and loads the backup's rows in ONE transaction (all or nothing; queued WhatsApp messages are cancelled in the same transaction), then (4) uploads the saved files back to Supabase Storage (existing files with the same name are overwritten; extra files are left). Progress is written to  in R2, because the restore replaces the database. The workflow file must exist on the repo's default branch before GitHub will start it.
 
 Never paste any password, key or connection string into a chat, an email or the code.
 

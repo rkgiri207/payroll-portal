@@ -39,3 +39,19 @@ test('while a backup runs, the timer counts up and says it can be left', () => {
   assert.match(html, /00:02:05/);
   assert.match(html, /close this page/);
 });
+
+test('the nightly time is shown large, with today or tomorrow', () => {
+  const before = renderToStaticMarkup(<NextBackup now={new Date('2026-12-10T18:45:00Z')} environment="production" running={null} />);
+  assert.match(before, /1:00 AM<span[^>]*>today/);
+  const after = renderToStaticMarkup(<NextBackup now={new Date('2026-12-10T12:00:00Z')} environment="production" running={null} />);
+  assert.match(after, /1:00 AM<span[^>]*>tomorrow/);
+});
+
+test('a running backup shows its real step, and the next nightly time stays visible', () => {
+  const html = renderToStaticMarkup(<NextBackup now={new Date('2026-12-10T12:04:12Z')} environment="test" running={{ since: new Date('2026-12-10T12:00:00Z'), step: 'Copying uploaded files' }} />);
+  assert.match(html, /00:04:12/);
+  assert.match(html, /data-state="done"[^>]*>[^<]*Copying the database/);
+  assert.match(html, /data-state="now"[^>]*>[^<]*Copying uploaded files/);
+  assert.match(html, /data-state="later"[^>]*>[^<]*Encrypting and saving/);
+  assert.match(html, /Next nightly backup:[\s\S]*1:00 AM/);
+});

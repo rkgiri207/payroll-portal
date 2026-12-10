@@ -40,6 +40,10 @@ router.get('/backups', requireAuth, requireDirector, handle(async (_req, res, se
 }));
 
 router.post('/backups/run', requireAuth, requireDirector, handle(async (req, res, settings) => {
+  if ((await listBackups(settings)).some(b => b.status === 'RUNNING')) {
+    res.status(409).json({ error: 'A backup is already running. Wait for it to finish.' });
+    return;
+  }
   await startBackup(settings);
   await createAuditLog({ action: 'BACKUP_REQUESTED', entityType: 'backup', performedBy: req.session.userId!, details: 'Back up now' });
   res.status(202).json({ ok: true });

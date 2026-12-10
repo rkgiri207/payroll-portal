@@ -5,7 +5,7 @@ import { BackupTable } from './index';
 import { canRestore, RestoreStatus } from './restore';
 import type { Backup, Restore } from './backup-data';
 
-const b = (id: string, over: Partial<Backup> = {}): Backup => ({ id, createdAt: '2026-12-07T19:30:00Z', kind: 'nightly', status: 'OK', size: 1024 * 1024, reason: null, monthly: false, ...over });
+const b = (id: string, over: Partial<Backup> = {}): Backup => ({ id, createdAt: '2026-12-07T19:30:00Z', kind: 'nightly', status: 'OK', size: 1024 * 1024, reason: null, monthly: false, step: null, ...over });
 const r = (over: Partial<Restore>): Restore => ({ id: '2026-12-09T14-00-00Z-restore', backupId: '2026-12-07T19-30-00Z-nightly', startedAt: '2026-12-09T14:00:00Z', status: 'RUNNING', step: 'Putting the database data back', safetyBackupId: null, finishedAt: null, reason: null, ...over });
 const now = new Date('2026-12-09T14:03:07Z');
 

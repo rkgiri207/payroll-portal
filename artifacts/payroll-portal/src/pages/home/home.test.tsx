@@ -104,14 +104,14 @@ test('the shared page header shows the trail, title, help and actions', () => {
 });
 
 import { ComingUpCard } from '../dashboard';
-import { comingUp, shortDay } from './home-helpers';
+import { comingUp, leaveTitle, shortDay } from './home-helpers';
 
 test('coming up lists holidays, new leave and an unfinished payroll, soonest first', () => {
   const rows = comingUp({
     today: '2026-12-05',
     holidays: [{ name: 'Test Holiday', kind: 'HOLIDAY', startDate: '2026-12-09', endDate: '2026-12-09' }, { name: 'Test Break', kind: 'VACATION', startDate: '2026-12-03', endDate: '2026-12-08' }],
     leaves: [
-      { employeeId: 1, startDate: '2026-12-07', endDate: '2026-12-08' }, { employeeId: 2, startDate: '2026-12-07', endDate: '2026-12-07' },
+      { employeeId: 1, employeeName: 'Test One', startDate: '2026-12-07', endDate: '2026-12-08' }, { employeeId: 2, employeeName: 'Test Two', startDate: '2026-12-07', endDate: '2026-12-07' },
       { employeeId: 3, startDate: '2026-12-04', endDate: '2026-12-06' }, // already started: not "coming"
       { employeeId: 4, startDate: '2027-01-10', endDate: '2027-01-11' }, // too far
     ],
@@ -120,7 +120,10 @@ test('coming up lists holidays, new leave and an unfinished payroll, soonest fir
   assert.deepEqual(rows.map(r => r.pill), ['Reminder', 'Vacation', 'Leave', 'Holiday']);
   assert.equal(rows[0]!.title, 'November payroll is not finalised yet');
   assert.match(rows[1]!.when, /^On now, until Tue 8 Dec$/);
-  assert.equal(rows.find(r => r.pill === 'Leave')!.title, '2 people on approved leave');
+  assert.equal(rows.find(r => r.pill === 'Leave')!.title, 'Test One and Test Two on approved leave');
+  assert.equal(leaveTitle(['A', 'B', 'C', 'D', 'E']), 'A, B, C and 2 more on approved leave');
+  assert.equal(leaveTitle(['A', undefined]), '2 people on approved leave');
+  assert.equal(leaveTitle(['A']), 'A on approved leave');
   assert.equal(rows.find(r => r.pill === 'Holiday')!.when, 'Wed 9 Dec');
   assert.equal(shortDay('2026-12-09'), 'Wed 9 Dec');
 });

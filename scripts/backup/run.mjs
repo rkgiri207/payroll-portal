@@ -89,15 +89,17 @@ export async function schemaHash(config, exec) {
   return createHash('sha256').update(columns.replace(/\r/g, '').trim()).digest('hex').slice(0, 16);
 }
 
-async function collect(config, work, storage, exec) {
+async function collect(config, work, storage, exec, step = async () => {}) {
   const data = join(work, 'data');
   await mkdir(data, { recursive: true });
   const dump = join(data, 'database.dump');
+  await step('Copying the database');
   await exec('pg_dump', ['--dbname', config.DATABASE_URL, '--format=custom', '--schema=public', '--no-owner', '--no-privileges', '--file', dump]);
   // Proves the dump can be read back.
   await exec('pg_restore', ['--list', dump]);
   const schema = await schemaHash(config, exec);
 
+  await step('Copying uploaded files');
   let files = 0;
   for (const bucket of await storage.buckets()) {
     for (const path of await storage.listFiles(bucket)) {
@@ -135,11 +137,15 @@ export async function backup(config, { exec = run, fetcher = fetch, now = new Da
     await writeFile(file, JSON.stringify(value));
     await r2.upload(file, `${prefix}${id}.json`);
   };
+  // Written first, so the Backups page can show a running timer from the real start time, on any device.
+  const step = text => saveManifest({ ...manifest, status: 'RUNNING', step: text }).catch(() => {});
   try {
-    const found = await collect(config, work, storageClient(config, fetcher), exec);
+    await step('Starting');
+    const found = await collect(config, work, storageClient(config, fetcher), exec, step);
     const packed = join(work, 'backup.tar.gz');
     // Relative names, so the same command works with any tar.
     await exec('tar', ['-czf', 'backup.tar.gz', '-C', 'data', '.'], { cwd: work });
+    await step('Encrypting and saving');
     const sealed = join(work, 'backup.ppbk');
     await encryptFile(packed, sealed, config.BACKUP_PASSPHRASE);
     // Open it again before trusting it.

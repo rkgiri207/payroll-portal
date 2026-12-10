@@ -73,28 +73,42 @@ export function Timeline({ days }: { days: TimelineDay[] }) {
   );
 }
 
-export function NextBackup({ now, environment, running }: { now: Date; environment: 'test' | 'production'; running: { since: Date } | null }) {
+const istDay = (d: Date) => new Date(d.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+
+export const BACKUP_STEPS = ['Starting', 'Copying the database', 'Copying uploaded files', 'Encrypting and saving'] as const;
+
+export function NextBackup({ now, environment, running }: { now: Date; environment: 'test' | 'production'; running: { since: Date; step?: string | null } | null }) {
   const next = nextNightly(now);
   return (
     <div className="flex flex-wrap items-center justify-between gap-3" data-testid="next-backup">
       {running ? (
         <div>
           <p className="text-sm text-muted-foreground">Backup running</p>
-          <p className="font-mono text-2xl font-semibold tabular-nums" data-testid="backup-elapsed">{clock(now.getTime() - running.since.getTime())}</p>
+          <p className="font-mono text-5xl font-bold tabular-nums" data-testid="backup-elapsed">{clock(now.getTime() - running.since.getTime())}</p>
           <p className="text-xs text-muted-foreground">It usually takes a few minutes. You can close this page; the backup carries on.</p>
+          <ul className="mt-2 space-y-1 text-sm" data-testid="backup-steps">
+            {BACKUP_STEPS.map((name, i) => {
+              const at = running.step ? BACKUP_STEPS.indexOf(running.step as (typeof BACKUP_STEPS)[number]) : -1;
+              const state = at < 0 ? 'later' : i < at ? 'done' : i === at ? 'now' : 'later';
+              return <li key={name} data-state={state} className={state === 'done' ? 'text-green-600' : state === 'now' ? 'font-semibold' : 'text-muted-foreground'}>{state === 'done' ? '✓' : state === 'now' ? '●' : '○'} {name}</li>;
+            })}
+          </ul>
+          <p className="mt-3 text-xs text-muted-foreground">Next nightly backup: <span className="text-sm font-semibold text-foreground">1:00 AM</span> (in {clock(next.getTime() - now.getTime())})</p>
         </div>
       ) : (
         <div>
-          <p className="text-sm text-muted-foreground">{environment === 'test' ? 'Next nightly backup of the live site in' : 'Next nightly backup in'}</p>
+          <p className="text-sm text-muted-foreground">{environment === 'test' ? 'Next nightly backup of the live site' : 'Next nightly backup'}</p>
+          <p className="text-5xl font-bold leading-tight" data-testid="backup-time">1:00 AM<span className="ml-2 text-xl font-semibold text-muted-foreground">{istDay(next) === istDay(now) ? 'today' : 'tomorrow'}</span></p>
+          <p className="text-sm text-muted-foreground">Starts in</p>
           <p className="font-mono text-2xl font-semibold tabular-nums" data-testid="backup-countdown">{clock(next.getTime() - now.getTime())}</p>
-          <p className="text-xs text-muted-foreground">At about 1:00 AM. GitHub may start it a few minutes late.</p>
+          <p className="text-xs text-muted-foreground">GitHub may start it a few minutes late.</p>
         </div>
       )}
     </div>
   );
 }
 
-export function BackupTimelineCard({ backups, environment, running }: { backups: Backup[]; environment: 'test' | 'production'; running: { since: Date } | null }) {
+export function BackupTimelineCard({ backups, environment, running }: { backups: Backup[]; environment: 'test' | 'production'; running: { since: Date; step?: string | null } | null }) {
   const now = useNow();
   return (
     <Card>

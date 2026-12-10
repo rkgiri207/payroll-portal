@@ -265,7 +265,7 @@ export default function DashboardPage() {
   const coming = comingUp({
     today: d?.workDate ?? upcoming.data?.today ?? todayIst(),
     holidays: upcoming.data?.holidays ?? [],
-    leaves: d?.leave.calendar.items.map(i => ({ employeeId: i.employeeId, startDate: i.startDate, endDate: i.endDate })) ?? [],
+    leaves: d?.leave.calendar.items.map(i => ({ employeeId: i.employeeId, employeeName: i.employeeName, startDate: i.startDate, endDate: i.endDate })) ?? [],
     payroll: hasCalc && drafts.data ? { monthName: monthLabel(month, year).split(" ")[0] ?? "", finalised: Boolean(finalised) } : null,
   })
   const items = attentionItems({

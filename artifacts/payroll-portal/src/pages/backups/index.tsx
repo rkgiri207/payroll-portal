@@ -25,7 +25,7 @@ export function BackupTable({ backups, onDownload, onRestore, busyId }: { backup
               <TableCell>{typeText(b)}</TableCell>
               <TableCell>{sizeText(b.size)}</TableCell>
               <TableCell>
-                <Badge variant={b.status === 'OK' ? 'secondary' : 'destructive'}>{b.status === 'OK' ? 'Successful' : 'Failed'}</Badge>
+                <Badge variant={b.status === 'FAILED' ? 'destructive' : 'secondary'}>{b.status === 'OK' ? 'Successful' : b.status === 'RUNNING' ? 'Running' : 'Failed'}</Badge>
                 {b.status === 'FAILED' && b.reason && <div className="mt-1 max-w-md text-xs text-muted-foreground">{b.reason}</div>}
               </TableCell>
               <TableCell>
@@ -66,8 +66,10 @@ export default function BackupsPage() {
   });
   const failed = start.error ?? download.error;
   // Running until a backup newer than the moment of the request appears in the list.
-  const finished = Boolean(asked && list.data?.backups.some(b => new Date(b.createdAt).getTime() >= asked.getTime() - 60_000));
-  const running = asked && !finished ? { since: asked } : null;
+  const inList = list.data?.backups.find(b => b.status === 'RUNNING') ?? null;
+  const finished = Boolean(asked && list.data?.backups.some(b => b.status !== 'RUNNING' && new Date(b.createdAt).getTime() >= asked.getTime() - 60_000));
+  // The job's own start time and step when it has reported; until then the moment of the click.
+  const running = inList ? { since: new Date(inList.createdAt), step: inList.step } : asked && !finished ? { since: asked, step: null } : null;
   const newest = list.data?.restores?.[0] ?? null;
   // A restore from this visit that has not shown up yet, or the newest one the job has reported.
   const waiting = restoreAsked && !(newest && new Date(newest.startedAt).getTime() >= restoreAsked.getTime() - 60_000) ? restoreAsked : null;
@@ -78,12 +80,12 @@ export default function BackupsPage() {
       <PageHeader
         title="Backups"
         subtitle="The database and uploaded files, saved encrypted every night at about 1:00 AM."
-        actions={<Button disabled={!list.data || start.isPending} onClick={() => start.mutate()}>{start.isPending ? 'Starting…' : 'Back up now'}</Button>}
+        actions={<Button disabled={!list.data || start.isPending || Boolean(running)} onClick={() => start.mutate()}>{start.isPending ? 'Starting…' : running ? 'Backup running…' : 'Back up now'}</Button>}
       />
       {list.data?.environment === 'test' && <Alert><AlertDescription>This is the test site. The nightly run covers the live site only; use "Back up now" here.</AlertDescription></Alert>}
       <RestoreStatus restore={waiting ? null : newest} waiting={waiting} now={now} />
-      {asked && !finished && <Alert><AlertDescription data-testid="backup-started">Backup started. It usually appears in this list within a few minutes.</AlertDescription></Alert>}
-      {list.data?.warning && !asked && <Alert variant="destructive"><AlertDescription>{list.data.warning}</AlertDescription></Alert>}
+      {running && <Alert><AlertDescription data-testid="backup-started">Backup started. It usually appears in this list within a few minutes.</AlertDescription></Alert>}
+      {list.data?.warning && !running && <Alert variant="destructive"><AlertDescription>{list.data.warning}</AlertDescription></Alert>}
       {failed && <Alert variant="destructive" role="alert"><AlertDescription>{failed.message}</AlertDescription></Alert>}
       {list.isLoading ? <Skeleton className="h-40 w-full" />
         : list.error ? <Alert variant="destructive" role="alert"><AlertDescription>{list.error.message}</AlertDescription></Alert>

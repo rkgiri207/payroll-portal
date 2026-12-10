@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { BackupTable } from './index';
 import { sizeText, typeText, whenText, type Backup } from './backup-data';
 
-const b = (over: Partial<Backup>): Backup => ({ id: 'x', createdAt: '2026-12-07T19:30:00Z', kind: 'nightly', status: 'OK', size: 18 * 1024 * 1024, reason: null, monthly: false, ...over });
+const b = (over: Partial<Backup>): Backup => ({ id: 'x', createdAt: '2026-12-07T19:30:00Z', kind: 'nightly', status: 'OK', size: 18 * 1024 * 1024, reason: null, monthly: false, step: null, ...over });
 
 test('dates are shown in India time and sizes in plain units', () => {
   assert.match(whenText('2026-12-07T19:30:00Z'), /8 Dec 2026.*1:00/);

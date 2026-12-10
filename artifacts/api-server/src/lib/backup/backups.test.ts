@@ -108,3 +108,19 @@ test('starting a restore asks GitHub for restore.yml with the backup and a resto
   await assert.rejects(startRestore(settings, 'a', 'b', (async () => new Response('no', { status: 404 })) as unknown as typeof fetch), /404/);
   assert.equal(newRestoreId(new Date('2026-12-09T12:00:00.500Z')), '2026-12-09T12-00-00Z-restore');
 });
+
+test('a running backup shows its step, is ignored by the warning, and is shown as failed once it goes quiet', async () => {
+  const running = { createdAt: '2026-12-07T10:00:00Z', status: 'RUNNING', kind: 'manual', step: 'Copying uploaded files' };
+  const one = (async (url: string) => {
+    const parsed = new URL(url);
+    if (parsed.searchParams.get('list-type') === '2') return new Response('<Key>test/backups/2026-12-07T10-00-00Z-manual.json</Key><Key>test/backups/2026-12-06T19-30-00Z-nightly.json</Key>');
+    return Response.json(parsed.pathname.includes('manual') ? running : files['2026-12-06T19-30-00Z-nightly']);
+  }) as unknown as typeof fetch;
+  const now = new Date('2026-12-07T10:05:00Z');
+  const list = await listBackups(settings, one, now);
+  assert.deepEqual([list[0]!.status, list[0]!.step], ['RUNNING', 'Copying uploaded files']);
+  assert.equal(backupWarning(list, now), null);
+  const late = await listBackups(settings, one, new Date('2026-12-07T13:00:00Z'));
+  assert.equal(late[0]!.status, 'FAILED');
+  assert.match(late[0]!.reason ?? '', /stopped reporting/);
+});

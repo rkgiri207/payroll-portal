@@ -11,7 +11,9 @@ export interface BackupSettings {
 }
 
 export interface Backup {
-  id: string; createdAt: string; kind: 'nightly' | 'manual'; status: 'OK' | 'FAILED'; size: number | null; reason: string | null; monthly: boolean;
+  id: string; createdAt: string; kind: 'nightly' | 'manual'; status: 'OK' | 'FAILED' | 'RUNNING'; size: number | null; reason: string | null; monthly: boolean;
+  /** What a running backup is doing now; null otherwise. */
+  step: string | null;
 }
 
 export const BACKUP_ID = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z-(nightly|manual)$/;
@@ -46,10 +48,12 @@ async function read(s: BackupSettings, key: string, query: Record<string, string
   return response.text();
 }
 
+/** A backup that reports nothing for this long is treated as dead (the job's own limit is 60 minutes). */
+const BACKUP_STALE_MS = 2 * 3_600_000;
 const istMonth = (iso: string) => new Date(Date.parse(iso) + 5.5 * 3_600_000).toISOString().slice(0, 7);
 
 /** Newest first. The first good nightly copy of a month is the one kept for a year. */
-export async function listBackups(s: BackupSettings, fetcher: Fetch = fetch): Promise<Backup[]> {
+export async function listBackups(s: BackupSettings, fetcher: Fetch = fetch, now = new Date()): Promise<Backup[]> {
   const xml = await read(s, '', { 'list-type': '2', prefix: prefixOf(s) }, fetcher);
   const keys = [...xml.matchAll(/<Key>([^<]+)<\/Key>/g)].map(m => m[1]!);
   const ids = keys.filter(k => k.endsWith('.json')).map(k => k.slice(prefixOf(s).length, -5)).filter(id => BACKUP_ID.test(id)).sort().reverse().slice(0, 60);
@@ -57,9 +61,16 @@ export async function listBackups(s: BackupSettings, fetcher: Fetch = fetch): Pr
     try {
       const m = JSON.parse(await read(s, `${prefixOf(s)}${id}.json`, {}, fetcher)) as Record<string, unknown>;
       if (typeof m.createdAt !== 'string' || Number.isNaN(Date.parse(m.createdAt))) return null;
+      let status: Backup['status'] = m.status === 'OK' ? 'OK' : m.status === 'RUNNING' ? 'RUNNING' : 'FAILED';
+      let reason = typeof m.reason === 'string' ? m.reason : null;
+      if (status === 'RUNNING' && now.getTime() - Date.parse(m.createdAt) > BACKUP_STALE_MS) {
+        status = 'FAILED';
+        reason = 'The backup stopped reporting. Check the Actions page on GitHub.';
+      }
       return {
-        id, createdAt: m.createdAt, kind: m.kind === 'manual' ? 'manual' : 'nightly', status: m.status === 'OK' ? 'OK' : 'FAILED',
-        size: typeof m.size === 'number' ? m.size : null, reason: typeof m.reason === 'string' ? m.reason : null, monthly: false,
+        id, createdAt: m.createdAt, kind: m.kind === 'manual' ? 'manual' : 'nightly', status,
+        size: typeof m.size === 'number' ? m.size : null, reason, monthly: false,
+        step: status === 'RUNNING' && typeof m.step === 'string' ? m.step : null,
       };
     } catch {
       return null;
@@ -74,9 +85,10 @@ export async function listBackups(s: BackupSettings, fetcher: Fetch = fetch): Pr
 
 /** The warning shown on the page and the home screen, or null when all is well. */
 export function backupWarning(list: Backup[], now = new Date()): string | null {
-  const good = list.find(b => b.status === 'OK');
+  const finished = list.filter(b => b.status !== 'RUNNING');
+  const good = finished.find(b => b.status === 'OK');
   if (!good) return 'There is no successful backup yet.';
-  if (list[0]!.status === 'FAILED') return 'The last backup failed.';
+  if (finished[0]!.status === 'FAILED') return 'The last backup failed.';
   if (now.getTime() - Date.parse(good.createdAt) > 26 * 3_600_000) return 'There has been no successful backup for more than a day.';
   return null;
 }

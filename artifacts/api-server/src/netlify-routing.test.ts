@@ -24,7 +24,8 @@ test("the employee page rules never take over public payslip links (/p/...)", ()
 
   // _redirects is read before netlify.toml, so a rule here would shadow the payslip rule there.
   assert.ok(!rules.some(r => r === "/p" || r.startsWith("/p/")), "no _redirects rule may start with /p/ : " + rules.join(", "));
-  assert.deepEqual(rules.sort(), ["/a/*", "/l/*", "/pm/*"], "the three employee pages, each on its own path");
+  assert.deepEqual(rules.sort(), ["/a/*", "/attendance", "/l/*", "/pm/*"], "the three employee pages, each on its own path, plus the portal page that shares a file name with the first");
+  assert.match(redirects, /^\/attendance\s+\/index\.html\s+200!/m);
   assert.match(redirects, /^\/pm\/\*\s+\/permission\.html\s+200/m);
   // The no-store / no-referrer headers for the one-time links must not be put on payslip links either.
   assert.ok(!/^\/p\/\*/m.test(headers), "no header rule for /p/*");

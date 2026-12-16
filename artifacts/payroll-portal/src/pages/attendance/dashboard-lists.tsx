@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
-import { adminGet, adminPatch, todayIst, type AlertProblem, type ExceptionRow, type FeedEvent, type OnLeaveItem, type PermissionToday, type UnmarkedEmployee } from './api';
+import { adminGet, adminPatch, adminPost, todayIst, type AlertProblem, type ExceptionRow, type FeedEvent, type OnLeaveItem, type PermissionToday, type UnmarkedEmployee } from './api';
 import { dayMonth, permissionActive, permissionRange } from './dashboard-stats';
 import {
   alertKindLabel, describeAlert, describeEvent, describeGps, describeReview, exceptionLabel, formatDay, formatTime,
@@ -303,13 +303,30 @@ export function PendingList() {
 }
 
 // ── Alert problems ────────────────────────────────────────────────────────────
-export function AlertProblems({ items }: { items: AlertProblem[] }) {
+/** Send again or dismiss one failed alert. Only the Director sees these buttons. */
+function AlertButtons({ alert }: { alert: AlertProblem }) {
+  const { toast } = useToast();
+  const refresh = useRefresh();
+  const act = useMutation({
+    mutationFn: (what: 'retry' | 'dismiss') => adminPost(`/alerts/${alert.id}/${what}`, {}),
+    onSuccess: (_r, what) => { refresh(keys.dashboard); toast({ title: what === 'retry' ? 'Queued to send again' : 'Alert dismissed' }); },
+    onError: e => toast({ title: 'Could not do that', description: errorText(e), variant: 'destructive' }),
+  });
+  return (
+    <div className="flex gap-2">
+      {alert.status === 'FAILED' && <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => act.mutate('retry')}>Send again</Button>}
+      <Button size="sm" variant="ghost" disabled={act.isPending} onClick={() => act.mutate('dismiss')}>Dismiss</Button>
+    </div>
+  );
+}
+
+export function AlertProblems({ items, canAct = false }: { items: AlertProblem[]; canAct?: boolean }) {
   if (items.length === 0) return <Empty>No WhatsApp alert problems.</Empty>;
   return (
     <div className="overflow-x-auto">
       <Table>
         <TableHeader>
-          <TableRow><TableHead>When</TableHead><TableHead>Message</TableHead><TableHead>To</TableHead><TableHead>Status</TableHead><TableHead>Detail</TableHead></TableRow>
+          <TableRow><TableHead>When</TableHead><TableHead>Message</TableHead><TableHead>To</TableHead><TableHead>Status</TableHead><TableHead>Detail</TableHead>{canAct && <TableHead />}</TableRow>
         </TableHeader>
         <TableBody>
           {items.map(p => (
@@ -319,6 +336,7 @@ export function AlertProblems({ items }: { items: AlertProblem[] }) {
               <TableCell>{p.recipientType === 'DIRECTOR' ? 'Director' : p.recipientType === 'HM' ? 'H.M.' : 'Employee'}</TableCell>
               <TableCell>{p.status === 'FAILED' ? <Badge variant="destructive">Failed</Badge> : <Badge variant="warning">Retrying ({p.attempts})</Badge>}</TableCell>
               <TableCell className="max-w-xs text-xs text-muted-foreground">{p.lastError ?? '—'}</TableCell>
+              {canAct && <TableCell><AlertButtons alert={p} /></TableCell>}
             </TableRow>
           ))}
         </TableBody>

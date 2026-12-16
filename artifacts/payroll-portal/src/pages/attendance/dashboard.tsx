@@ -236,7 +236,7 @@ export function DashboardView(props: { data: Dashboard; fresh: Set<string>; tab:
             <TabsContent value="review" className="mt-0"><PendingList /></TabsContent>
             <TabsContent value="alerts" className="mt-0">
               <p className="mb-3 text-sm text-muted-foreground">WhatsApp messages that failed to send, or are still being retried. They are never lost.</p>
-              <AlertProblems items={data.alertProblems} />
+              <AlertProblems items={data.alertProblems} canAct={canCorrect} />
             </TabsContent>
           </CardContent>
         </Card>

@@ -12,6 +12,7 @@ import {
   toId, validateAssignment, validateCampus, validateExceptionReview, validateRegistration, validateReview, validateShift,
 } from '../lib/attendance/adminValidation';
 import { writeAudit } from '../lib/attendance/auditStore';
+import { actOnAlert } from '../lib/attendance/alertActions';
 import { AbortTransaction, asPoolLike, withTransaction } from '../lib/attendance/db';
 import { listMessages, parseFilter } from '../lib/attendance/messageLog';
 import { listExceptions, reviewException } from '../lib/attendance/exceptionStore';
@@ -538,6 +539,18 @@ router.post('/events/:id/correct', handle(async (req, res) => {
   if (!outcome.ok) return bad(res, outcome.message, outcome.code === 'NOT_FOUND' ? 404 : 409);
   res.json(outcome);
 }));
+
+/** A WhatsApp alert that did not go out: send it again, or dismiss it. Only the Director. */
+for (const [path, action] of [['retry', 'RETRY'], ['dismiss', 'DISMISS']] as const) {
+  router.post(`/alerts/:id/${path}`, handle(async (req, res) => {
+    const { userId, role } = actorOf(res);
+    if (role !== 'DIRECTOR') return bad(res, 'Only the Director can do this', 403);
+    if (!UUID.test(String(req.params.id))) return bad(res, 'Invalid alert');
+    const done = await actOnAlert(db, { id: String(req.params.id), action, userId });
+    if (done === 'NOT_FOUND') return bad(res, 'This alert is no longer waiting. Reload the page.', 404);
+    res.json({ ok: true });
+  }));
+}
 
 /** Cancel a wrong record (kept, marked not valid). Only the Director; a reason is required and kept. */
 router.post('/events/:id/cancel', handle(async (req, res) => {

@@ -33,9 +33,13 @@ const ALERT_MODES = [
 ];
 const DIGEST_MINUTES = [15, 30, 60, 120, 240].map(m => ({ value: String(m), label: m < 60 ? `Every ${m} minutes` : `Every ${m / 60} hour${m === 60 ? '' : 's'}` }));
 
+const UNMARKED_TIMES = [{ value: 'off', label: 'Off: do not send' },
+  ...['09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '12:00'].map(t => ({ value: t, label: `Every working day at ${t}` }))];
+
 export const META: Record<string, Meta> = {
   director_whatsapp_e164: { label: "Director's WhatsApp number", kind: 'phone', help: 'Alerts are sent to this number. Enter a 10-digit Indian mobile number.' },
   alert_mode: { label: 'How the Director is alerted', kind: 'select', options: ALERT_MODES, help: 'Muting never hides anything from the dashboard; it only changes WhatsApp alerts.' },
+  unmarked_alert_time: { label: 'Who has not checked in', kind: 'select', options: UNMARKED_TIMES, help: 'Once a day, at this time, the Director is told by WhatsApp who has not checked in yet, by campus. Nothing is sent if everyone has. People on approved leave or on a permission that has not ended are not listed. Turn this on only after Meta has approved the template below.' },
   digest_interval_minutes: { label: 'Summary interval', kind: 'select', options: DIGEST_MINUTES, help: 'Used when the mode above is "Summary". A summary is sent only if something happened since the last one.' },
   default_grace_minutes: { label: 'Default grace period', kind: 'int', unit: 'minutes', help: 'Pre-filled when you add a shift. Each shift keeps its own grace.' },
   default_geofence_radius_m: { label: 'Default allowed distance', kind: 'int', unit: 'metres', help: 'Pre-filled when you add a campus. Each campus keeps its own distance.' },
@@ -54,6 +58,7 @@ export const META: Record<string, Meta> = {
   template_exception: { label: 'Template name: exception', kind: 'text', help: 'Must match Meta exactly.' },
   template_missing_out: { label: 'Template name: missing check-out', kind: 'text', help: 'Must match Meta exactly.' },
   template_digest: { label: 'Template name: summary', kind: 'text', help: 'Must match Meta exactly.' },
+  template_unmarked: { label: 'Template name: not marked yet', kind: 'text', help: 'Must match Meta exactly.' },
   leave_cap_per_campus_per_day: { label: 'Most people on leave per campus, per day', kind: 'int', unit: 'people', help: 'A leave request that would exceed this on any date is declined automatically and the employee is told. Applies to new requests at once; approved leave is not changed.' },
   form_token_ttl_minutes: { label: 'Leave form link lifetime', kind: 'int', unit: 'minutes', help: 'How long the WhatsApp link to the leave or permission form works.' },
   permission_max_minutes: { label: 'Longest single permission', kind: 'select', options: permissionMinuteOptions, emptyAs: String(PERMISSION_DEFAULT_MINUTES), maxValue: PERMISSION_DEFAULT_MINUTES, help: 'A permission longer than this cannot be requested, and 2 hours is the most it can be. Choose in steps of 5 minutes. For a longer absence, an employee applies for a half-day leave.' },
@@ -65,11 +70,11 @@ export const META: Record<string, Meta> = {
 };
 
 const GROUPS: { title: string; description: string; keys: string[] }[] = [
-  { title: 'Director alerts', description: 'Who is alerted on WhatsApp, and how often.', keys: ['director_whatsapp_e164', 'alert_mode', 'digest_interval_minutes'] },
+  { title: 'Director alerts', description: 'Who is alerted on WhatsApp, and how often.', keys: ['director_whatsapp_e164', 'alert_mode', 'digest_interval_minutes', 'unmarked_alert_time'] },
   { title: 'Attendance rules', description: 'Defaults and limits. Campuses and shifts can override some of these.', keys: ['default_grace_minutes', 'default_geofence_radius_m', 'required_gps_accuracy_m', 'token_ttl_minutes', 'max_failed_attempts', 'missing_out_after_minutes', 'allow_attendance_outside_academic_year'] },
   { title: 'Leave and permission rules', description: 'Limits that apply to leave and permission requests. Leave types, balances and holidays have their own pages.', keys: ['leave_cap_per_campus_per_day', 'form_token_ttl_minutes', 'permission_max_minutes', 'permission_max_per_month'] },
   { title: 'Photos and privacy', description: 'Selfies are stored privately and never sent on WhatsApp.', keys: ['auto_approve_normal_checkins', 'selfie_retention_days'] },
-  { title: 'WhatsApp templates and links', description: 'Names must match your approved templates in Meta exactly.', keys: ['attendance_link_base_url', 'whatsapp_template_language', 'template_checkin', 'template_checkout', 'template_late', 'template_exception', 'template_missing_out', 'template_digest', 'template_leave_request', 'template_permission_request', 'template_leave_decision', 'template_permission_decision'] },
+  { title: 'WhatsApp templates and links', description: 'Names must match your approved templates in Meta exactly.', keys: ['attendance_link_base_url', 'whatsapp_template_language', 'template_checkin', 'template_checkout', 'template_late', 'template_exception', 'template_missing_out', 'template_digest', 'template_unmarked', 'template_leave_request', 'template_permission_request', 'template_leave_decision', 'template_permission_decision'] },
 ];
 
 /** Show a stored value as the text a person would type. */

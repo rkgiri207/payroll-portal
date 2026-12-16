@@ -49,7 +49,7 @@ async function queueDirector(
   input: {
     key: DirectorTemplateKey;
     kind: 'DIRECTOR_CHECKIN' | 'DIRECTOR_CHECKOUT' | 'DIRECTOR_LATE' | 'DIRECTOR_EXCEPTION'
-      | 'DIRECTOR_MISSING_OUT' | 'DIRECTOR_DIGEST';
+      | 'DIRECTOR_MISSING_OUT' | 'DIRECTOR_DIGEST' | 'DIRECTOR_UNMARKED';
     values: unknown[];
     employeeId: number | null;
     eventId?: string | null;
@@ -181,6 +181,18 @@ export async function queueDigestAlert(
       formatIstDate(a.at), formatIstTime(a.at), a.summary.present, a.summary.late,
       a.summary.unmarked, a.summary.openExceptions, dashboardLink(a.baseUrl),
     ],
+    employeeId: null, idempotencyKey: a.idempotencyKey,
+  })) !== null;
+}
+
+/** Queue the "not marked yet" list for the Director: who has not checked IN, grouped by campus. */
+export async function queueUnmarkedAlert(
+  q: Queryable,
+  a: { settings: AttendanceSettings; baseUrl: string; at: Date; count: number; list: string; idempotencyKey: string },
+): Promise<boolean> {
+  return (await queueDirector(q, a.settings, {
+    key: 'unmarked', kind: 'DIRECTOR_UNMARKED',
+    values: [formatIstTime(a.at), formatIstDate(a.at), a.count, a.list, dashboardLink(a.baseUrl)],
     employeeId: null, idempotencyKey: a.idempotencyKey,
   })) !== null;
 }

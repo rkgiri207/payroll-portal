@@ -24,7 +24,7 @@ test('every Director template has a matching number of examples and valid Meta s
     const numbers = [...def.body.matchAll(/\{\{(\d+)\}\}/g)].map(m => Number(m[1]));
     assert.deepEqual(numbers, numbers.map((_, i) => i + 1), `${key}: variables must run 1..n in order`);
   }
-  assert.equal(Object.keys(DIRECTOR_TEMPLATES).length, 6);
+  assert.equal(Object.keys(DIRECTOR_TEMPLATES).length, 7);
 });
 
 test('template parameters are sanitised and counted', () => {

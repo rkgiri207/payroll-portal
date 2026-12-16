@@ -50,7 +50,7 @@ export interface Campus {
   id: number; code: string; name: string; address: string | null;
   latitude: number | null; longitude: number | null; geofenceRadiusM: number;
   requiredAccuracyM: number | null; isActive: boolean; shiftCount: number; employeeCount: number;
-  hmName: string | null; hmWhatsapp: string | null;
+  hmName: string | null; hmWhatsapp: string | null; afternoonStart: string | null;
 }
 
 export interface Shift {

@@ -1,3 +1,4 @@
+import { morningLeaveNotDue } from './halfDayLeave';
 import { stillNeedsALook } from './exceptionStore';
 import type { Queryable } from './db';
 import { EXPECTED_BASE, EXPECTED_FILTER, ON_FULL_LEAVE } from './expectedSql';
@@ -23,7 +24,7 @@ export interface DaySummary {
  * expectedSql.ts). Known simplification: a temporary REPLACE assignment is not used to hide the
  * primary campus here.
  */
-export async function getDaySummary(q: Queryable, workDate: string, weekday: number): Promise<DaySummary> {
+export async function getDaySummary(q: Queryable, workDate: string, weekday: number, nowMinute: number | null = null): Promise<DaySummary> {
   const { rows } = await q.query<{
     expected: number; present: number; late: number; unmarked: number; on_leave: number; open_exceptions: number;
   }>(
@@ -59,7 +60,7 @@ export async function getDaySummary(q: Queryable, workDate: string, weekday: num
     expected: r?.expected ?? 0,
     present: r?.present ?? 0,
     late: r?.late ?? 0,
-    unmarked: r?.unmarked ?? 0,
+    unmarked: Math.max(0, (r?.unmarked ?? 0) - (await morningLeaveNotDue(q, workDate, weekday, nowMinute)).length),
     onLeave: r?.on_leave ?? 0,
     openExceptions: r?.open_exceptions ?? 0,
   };

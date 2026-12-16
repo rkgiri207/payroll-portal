@@ -56,8 +56,8 @@ const checklist: ChecklistItem[] = [
 const status = (items = checklist): SetupStatus => ({ items, ready: items.every(i => i.done) });
 
 const campuses: Campus[] = [
-  { id: 1, code: 'MAIN', name: 'Main Campus', address: null, latitude: 17.385044, longitude: 78.486671, geofenceRadiusM: 25, requiredAccuracyM: null, isActive: true, shiftCount: 1, employeeCount: 30, hmName: 'Test H.M.', hmWhatsapp: '919876543210' },
-  { id: 2, code: 'NORTH', name: 'North Campus', address: null, latitude: null, longitude: null, geofenceRadiusM: 40, requiredAccuracyM: 8, isActive: false, shiftCount: 0, employeeCount: 0, hmName: null, hmWhatsapp: null },
+  { id: 1, code: 'MAIN', name: 'Main Campus', address: null, latitude: 17.385044, longitude: 78.486671, geofenceRadiusM: 25, requiredAccuracyM: null, isActive: true, shiftCount: 1, employeeCount: 30, hmName: 'Test H.M.', hmWhatsapp: '919876543210', afternoonStart: '13:00' },
+  { id: 2, code: 'NORTH', name: 'North Campus', address: null, latitude: null, longitude: null, geofenceRadiusM: 40, requiredAccuracyM: 8, isActive: false, shiftCount: 0, employeeCount: 0, hmName: null, hmWhatsapp: null, afternoonStart: null },
 ];
 
 const settingRows: SettingRow[] = [

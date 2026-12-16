@@ -2,6 +2,7 @@ import { PG_FOREIGN_KEY_VIOLATION, PG_UNIQUE_VIOLATION, pgCode } from './adminAc
 import type { AssignmentInput, CampusInput, RegistrationInput, ShiftInput } from './adminValidation';
 import { withTransaction, type PoolLike, type Queryable } from './db';
 import { EXPECTED_BASE, EXPECTED_FILTER, ON_FULL_LEAVE } from './expectedSql';
+import { morningLeaveNotDue } from './halfDayLeave';
 import { groupOf } from './shiftGroupSql';
 import { addDays } from './time';
 
@@ -19,20 +20,22 @@ export interface CampusRow {
   latitude: number | null; longitude: number | null; geofenceRadiusM: number;
   requiredAccuracyM: number | null; isActive: boolean; shiftCount: number; employeeCount: number;
   hmName: string | null; hmWhatsapp: string | null;
+  /** HH:MM when the afternoon half starts (morning half-day leave), or null = the middle of the shift. */
+  afternoonStart: string | null;
 }
 
 const CAMPUS_COLUMNS = `c.id, c.code, c.name, c.address, c.latitude::float8 as latitude, c.longitude::float8 as longitude,
-  c.geofence_radius_m, c.required_accuracy_m, c.is_active, c.hm_name, c.hm_whatsapp_e164`;
+  c.geofence_radius_m, c.required_accuracy_m, c.is_active, c.hm_name, c.hm_whatsapp_e164, to_char(c.afternoon_start, 'HH24:MI') as afternoon_start`;
 
 interface RawCampus {
   id: number; code: string; name: string; address: string | null; latitude: number | null; longitude: number | null;
   geofence_radius_m: number; required_accuracy_m: number | null; is_active: boolean; shift_count?: number; employee_count?: number;
-  hm_name: string | null; hm_whatsapp_e164: string | null;
+  hm_name: string | null; hm_whatsapp_e164: string | null; afternoon_start: string | null;
 }
 const toCampus = (r: RawCampus): CampusRow => ({
   id: r.id, code: r.code, name: r.name, address: r.address, latitude: r.latitude, longitude: r.longitude,
   geofenceRadiusM: r.geofence_radius_m, requiredAccuracyM: r.required_accuracy_m, isActive: r.is_active,
-  shiftCount: r.shift_count ?? 0, employeeCount: r.employee_count ?? 0, hmName: r.hm_name, hmWhatsapp: r.hm_whatsapp_e164,
+  shiftCount: r.shift_count ?? 0, employeeCount: r.employee_count ?? 0, hmName: r.hm_name, hmWhatsapp: r.hm_whatsapp_e164, afternoonStart: r.afternoon_start,
 });
 
 export async function listCampuses(q: Queryable, today: string): Promise<CampusRow[]> {
@@ -55,9 +58,9 @@ export async function getCampusRow(q: Queryable, id: number): Promise<CampusRow 
 export async function createCampus(q: Queryable, input: CampusInput): Promise<StoreResult<CampusRow>> {
   try {
     const { rows } = await q.query<{ id: number }>(
-      `insert into campuses (code, name, address, latitude, longitude, geofence_radius_m, required_accuracy_m, is_active, hm_name, hm_whatsapp_e164)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
-      [input.code, input.name, input.address, input.latitude, input.longitude, input.geofenceRadiusM, input.requiredAccuracyM, input.isActive, input.hmName, input.hmWhatsapp],
+      `insert into campuses (code, name, address, latitude, longitude, geofence_radius_m, required_accuracy_m, is_active, hm_name, hm_whatsapp_e164, afternoon_start)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::time) returning id`,
+      [input.code, input.name, input.address, input.latitude, input.longitude, input.geofenceRadiusM, input.requiredAccuracyM, input.isActive, input.hmName, input.hmWhatsapp, input.afternoonStart],
     );
     const created = await getCampusRow(q, rows[0].id);
     return created ? okay(created) : failed('Could not read the new campus');
@@ -73,9 +76,9 @@ export async function updateCampus(q: Queryable, id: number, input: CampusInput)
   try {
     await q.query(
       `update campuses set code = $2, name = $3, address = $4, latitude = $5, longitude = $6,
-              geofence_radius_m = $7, required_accuracy_m = $8, is_active = $9, hm_name = $10, hm_whatsapp_e164 = $11, updated_at = now()
+              geofence_radius_m = $7, required_accuracy_m = $8, is_active = $9, hm_name = $10, hm_whatsapp_e164 = $11, afternoon_start = $12::time, updated_at = now()
         where id = $1`,
-      [id, input.code, input.name, input.address, input.latitude, input.longitude, input.geofenceRadiusM, input.requiredAccuracyM, input.isActive, input.hmName, input.hmWhatsapp],
+      [id, input.code, input.name, input.address, input.latitude, input.longitude, input.geofenceRadiusM, input.requiredAccuracyM, input.isActive, input.hmName, input.hmWhatsapp, input.afternoonStart],
     );
   } catch (error) {
     if (pgCode(error) === PG_UNIQUE_VIOLATION) return failed('That campus code is already in use');
@@ -400,7 +403,8 @@ export async function removeAssignment(
 // ── Dashboard ─────────────────────────────────────────────────────────────────
 export interface CampusSummary { campusId: number; campusName: string; expected: number; present: number; late: number; unmarked: number; onLeave: number }
 
-export async function getCampusSummaries(q: Queryable, workDate: string, weekday: number): Promise<CampusSummary[]> {
+/** `nowMinute` (today only) excuses people on morning half-day leave until their afternoon starts. */
+export async function getCampusSummaries(q: Queryable, workDate: string, weekday: number, nowMinute: number | null = null): Promise<CampusSummary[]> {
   const { rows } = await q.query<{ id: number; name: string; expected: number; present: number; late: number; unmarked: number; on_leave: number }>(
     `select c.id, c.name,
        (select count(distinct a.employee_id) from employee_campus_assignments a
@@ -425,12 +429,16 @@ export async function getCampusSummaries(q: Queryable, workDate: string, weekday
        from campuses c where c.is_active order by c.name`,
     [workDate, weekday],
   );
-  return rows.map(r => ({ campusId: r.id, campusName: r.name, expected: r.expected, present: r.present, late: r.late, unmarked: r.unmarked, onLeave: r.on_leave }));
+  const excused = await morningLeaveNotDue(q, workDate, weekday, nowMinute);
+  return rows.map(r => ({
+    campusId: r.id, campusName: r.name, expected: r.expected, present: r.present, late: r.late,
+    unmarked: Math.max(0, r.unmarked - excused.filter(p => p.campusName === r.name).length), onLeave: r.on_leave,
+  }));
 }
 
 export interface UnmarkedEmployee { employeeId: number; employeeCode: string; employeeName: string; campusName: string }
 
-export async function listUnmarked(q: Queryable, workDate: string, weekday: number, limit = 300): Promise<UnmarkedEmployee[]> {
+export async function listUnmarked(q: Queryable, workDate: string, weekday: number, limit = 300, nowMinute: number | null = null): Promise<UnmarkedEmployee[]> {
   const { rows } = await q.query<{ id: number; employee_code: string; employee_name: string; campus_name: string }>(
     `select distinct on (e.id) e.id, e.employee_code, e.employee_name, c.name as campus_name
        from employee_campus_assignments a
@@ -444,7 +452,9 @@ export async function listUnmarked(q: Queryable, workDate: string, weekday: numb
       limit $3`,
     [workDate, weekday, limit],
   );
+  const excused = new Set((await morningLeaveNotDue(q, workDate, weekday, nowMinute)).map(p => p.employeeId));
   return rows
+    .filter(r => !excused.has(r.id))
     .map(r => ({ employeeId: r.id, employeeCode: r.employee_code, employeeName: r.employee_name, campusName: r.campus_name }))
     .sort((a, b) => a.employeeName.localeCompare(b.employeeName));
 }

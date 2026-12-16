@@ -1,4 +1,4 @@
-import type { FeedEvent, UnmarkedEmployee } from '../attendance/api';
+import type { FeedEvent, OnLeaveItem, UnmarkedEmployee } from '../attendance/api';
 
 /** What the home page shows, worked out from data the app already has. Pure, so each rule is easy to check. */
 
@@ -27,6 +27,16 @@ export function attentionItems(i: AttentionInput): AttentionItem[] {
 }
 
 export interface CampusPeople { late: { id: number; name: string; at: string; minutes: number | null }[]; unmarked: { id: number; name: string; code: string }[] }
+
+export interface HalfDayPerson { id: number; name: string; label: 'On leave (morning)' | 'On leave (afternoon)' }
+
+/** People on approved half-day leave today at one campus, for the list under the campus row. */
+export function halfDayLeave(campusName: string, onLeave: OnLeaveItem[]): HalfDayPerson[] {
+  return onLeave
+    .filter(p => p.campusName === campusName && p.halfDay && p.dayMode !== 'FULL')
+    .map(p => ({ id: p.employeeId, name: p.employeeName, label: p.dayMode === 'SECOND_HALF' ? 'On leave (afternoon)' as const : 'On leave (morning)' as const }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 
 /** Who is late and who has not checked in, for one campus. Only the first check-in of the day counts. */
 export function campusPeople(campusName: string, feed: FeedEvent[], unmarked: UnmarkedEmployee[]): CampusPeople {

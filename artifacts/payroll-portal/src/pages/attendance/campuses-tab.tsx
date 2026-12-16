@@ -17,18 +17,18 @@ import { errorText, keys, settingValue, useCampuses, useRefresh, useSettings } f
 
 interface Form {
   code: string; name: string; address: string; latitude: string; longitude: string;
-  radius: string; accuracy: string; isActive: boolean; hmName: string; hmWhatsapp: string;
+  radius: string; accuracy: string; isActive: boolean; hmName: string; hmWhatsapp: string; afternoonStart: string;
 }
 
 const emptyForm = (defaultRadius: number): Form => ({
-  code: '', name: '', address: '', latitude: '', longitude: '', radius: String(defaultRadius), accuracy: '', isActive: true, hmName: '', hmWhatsapp: '',
+  code: '', name: '', address: '', latitude: '', longitude: '', radius: String(defaultRadius), accuracy: '', isActive: true, hmName: '', hmWhatsapp: '', afternoonStart: '',
 });
 
 const fromCampus = (c: Campus): Form => ({
   code: c.code, name: c.name, address: c.address ?? '', latitude: c.latitude === null ? '' : String(c.latitude),
   longitude: c.longitude === null ? '' : String(c.longitude), radius: String(c.geofenceRadiusM),
   accuracy: c.requiredAccuracyM === null ? '' : String(c.requiredAccuracyM), isActive: c.isActive,
-  hmName: c.hmName ?? '', hmWhatsapp: c.hmWhatsapp ? c.hmWhatsapp.replace(/^91/, '') : '',
+  hmName: c.hmName ?? '', hmWhatsapp: c.hmWhatsapp ? c.hmWhatsapp.replace(/^91/, '') : '', afternoonStart: c.afternoonStart ?? '',
 });
 
 function CampusDialog(props: { campus: Campus | null; open: boolean; onClose(): void; defaultRadius: number; globalAccuracy: number }) {
@@ -47,7 +47,7 @@ function CampusDialog(props: { campus: Campus | null; open: boolean; onClose(): 
         code: form.code, name: form.name, address: form.address,
         latitude: form.latitude, longitude: form.longitude,
         geofenceRadiusM: form.radius, requiredAccuracyM: form.accuracy, isActive: form.isActive,
-        hmName: form.hmName, hmWhatsapp: form.hmWhatsapp,
+        hmName: form.hmName, hmWhatsapp: form.hmWhatsapp, afternoonStart: form.afternoonStart,
       };
       return campus ? adminPatch(`/campuses/${campus.id}`, body) : adminPost('/campuses', body);
     },
@@ -99,6 +99,12 @@ function CampusDialog(props: { campus: Campus | null; open: boolean; onClose(): 
           <div className="space-y-1.5">
             <Label htmlFor="campus-address">Address (optional)</Label>
             <Input id="campus-address" value={form.address} onChange={e => set('address', e.target.value)} maxLength={300} />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="campus-afternoon">Afternoon half starts at (optional)</Label>
+            <Input id="campus-afternoon" type="time" value={form.afternoonStart} onChange={e => set('afternoonStart', e.target.value)} className="sm:w-40" />
+            <p className="text-xs text-muted-foreground">For people on approved <strong>morning half-day leave</strong>: arriving by this time (plus the usual grace) is on time, not late. Leave empty to use the middle of the shift.</p>
           </div>
 
           <div className="space-y-2 rounded-md border p-3">

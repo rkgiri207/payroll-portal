@@ -351,7 +351,7 @@ export function OnLeaveList({ items }: { items: OnLeaveItem[] }) {
                 <TableCell>{i.campusName}</TableCell>
                 <TableCell>
                   {i.leaveType}
-                  {i.halfDay && <Badge variant="outline" className="ml-2">{i.dayMode === 'FIRST_HALF' ? 'First half' : 'Second half'}</Badge>}
+                  {i.halfDay && <Badge variant="outline" className="ml-2">{i.dayMode === 'FIRST_HALF' ? 'Morning half' : 'Afternoon half'}</Badge>}
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-sm">
                   {i.startDate === i.endDate ? 'Today only' : `${dayMonth(i.startDate)} to ${dayMonth(i.endDate)}`}

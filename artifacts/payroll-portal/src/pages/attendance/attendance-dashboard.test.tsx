@@ -318,7 +318,7 @@ test('people on leave today are on their own card, with their own tab', () => {
   const html = view(data());
   const preview = html.match(/data-testid="onleave-preview"[\s\S]*?<\/ul>/)?.[0] ?? '';
   assert.match(preview, /Bala Kumar[\s\S]*?Casual Leave/);
-  assert.match(preview, /Chitra Devi[\s\S]*?Sick Leave \(half-day\)/);
+  assert.match(preview, /Chitra Devi[\s\S]*?Sick Leave \(morning half\)/);
   assert.match(html, /On leave today/);
   assert.match(html, /On leave \(2\)/, 'the tab shows how many are listed');
   const many = Array.from({ length: 8 }, (_, i) => ({ employeeId: 20 + i, employeeCode: `X${i}`, employeeName: `Person ${i}`, campusName: 'Main Campus', leaveType: 'Casual Leave', halfDay: false, dayMode: 'FULL' as const, startDate: '2026-03-02', endDate: '2026-03-02', totalDays: 1 }));
@@ -396,7 +396,7 @@ test('the On leave tab lists who is away, with half-days and permissions explain
   const html = view(data(), 'leave');
   assert.equal((html.match(/data-testid="onleave-row"/g) ?? []).length, 2);
   assert.match(html, /Bala Kumar[\s\S]*?Casual Leave[\s\S]*?02 Mar to 03 Mar/);
-  assert.match(html, /Chitra Devi[\s\S]*?Sick Leave[\s\S]*?First half[\s\S]*?Today only/);
+  assert.match(html, /Chitra Devi[\s\S]*?Sick Leave[\s\S]*?Morning half[\s\S]*?Today only/);
   assert.match(html, /1 away for the whole day, 1 on a half-day/);
   assert.match(html, /Only decisions count/);
   assert.match(html, /Permission today/);

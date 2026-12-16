@@ -140,7 +140,8 @@ export function LeaveCalendarCard(props: {
   );
 }
 
-const leaveLabel = (i: { leaveType: string; halfDay: boolean }) => `${i.leaveType}${i.halfDay ? ' (half-day)' : ''}`;
+const leaveLabel = (i: { leaveType: string; halfDay: boolean; dayMode?: string }) =>
+  `${i.leaveType}${i.halfDay ? (i.dayMode === 'FIRST_HALF' ? ' (morning half)' : i.dayMode === 'SECOND_HALF' ? ' (afternoon half)' : ' (half-day)') : ''}`;
 
 /** Who is on leave today. */
 export function OnLeaveTodayList({ items, onMore }: { items: OnLeaveItem[]; onMore(): void }) {

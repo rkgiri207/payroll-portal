@@ -51,7 +51,7 @@ export const rangeText = (start: string, end: string): string => (start === end 
 export const dayLabel = (date: string): string => `${weekdayShort(date)} ${dayMonth(date)}`;
 
 export interface UpcomingLeave {
-  employeeId: number; employeeCode: string; employeeName: string; leaveType: string; halfDay: boolean;
+  employeeId: number; employeeCode: string; employeeName: string; leaveType: string; halfDay: boolean; dayMode?: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF';
   startDate: string; endDate: string;
   /** The first day after today that this leave covers. */
   nextDate: string;
@@ -69,7 +69,7 @@ export function upcomingLeaves(items: CalendarLeave[], today: string): UpcomingL
     const existing = groups.get(key);
     if (!existing) {
       groups.set(key, {
-        employeeId: i.employeeId, employeeCode: i.employeeCode, employeeName: i.employeeName, leaveType: i.leaveType, halfDay: i.halfDay,
+        employeeId: i.employeeId, employeeCode: i.employeeCode, employeeName: i.employeeName, leaveType: i.leaveType, halfDay: i.halfDay, dayMode: i.dayMode,
         startDate: i.startDate, endDate: i.endDate, nextDate: i.date,
       });
     } else if (i.date < existing.nextDate) existing.nextDate = i.date;

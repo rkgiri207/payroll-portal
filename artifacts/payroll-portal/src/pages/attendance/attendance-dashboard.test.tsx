@@ -200,6 +200,14 @@ test('alert problems tab shows failures and retries with plain reasons', () => {
   assert.match(view(data({ alertProblems: [] }), 'alerts'), /No WhatsApp alert problems/);
 });
 
+test('only the Director gets Send again and Dismiss on failed alerts', () => {
+  const director = render(<DashboardView data={data()} fresh={new Set()} tab="alerts" onTab={() => {}} canCorrect />);
+  assert.match(director, /Dismiss/);
+  assert.equal((director.match(/Send again/g) ?? []).length, 1, 'only the failed one can be sent again, not the one still retrying');
+  const other = view(data(), 'alerts');
+  assert.ok(!/Dismiss|Send again/.test(other));
+});
+
 test('unmarked tab lists people and explains it is not an absence', () => {
   const unmarked: UnmarkedEmployee[] = [{ employeeId: 11, employeeCode: 'T010', employeeName: 'Kiran Shah', campusName: 'North Campus' }];
   const html = view(data(), 'unmarked', new Set(), c => c.setQueryData(keys.unmarked, { workDate: '2026-03-02', unmarked }));

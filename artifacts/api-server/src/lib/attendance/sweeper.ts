@@ -9,6 +9,7 @@ import { processOutbox, type ProcessSummary } from './outboxWorker';
 import { countActivitySince, findInsWithoutOut, getDaySummary } from './rosterStore';
 import { onAfternoonLeave, recheckMorningLeaveLates } from './halfDayLeave';
 import { recheckCheckIn } from './permissionLate';
+import { maybeQueueUnmarkedAlert } from './unmarkedAlert';
 import { loadSettings, type AttendanceSettings } from './settings';
 import { runAccrualOncePerDay } from '../leave/accrualService';
 import { istParts, timeToMinutes, type IstParts } from './time';
@@ -134,6 +135,10 @@ export async function runSweep(deps: ServiceDeps): Promise<SweepSummary> {
 
   try { summary.digestQueued = await maybeQueueDigest(deps, settings, ist); }
   catch { summary.failedSteps.push('digest'); }
+
+  // Once a day, after the time the Director chose: who has not checked in yet.
+  try { await maybeQueueUnmarkedAlert(deps, settings, ist); }
+  catch { summary.failedSteps.push('unmarkedAlert'); }
 
   // Late marks from before the half-day rule: today's and yesterday's are judged again for people on morning half-day leave.
   try {

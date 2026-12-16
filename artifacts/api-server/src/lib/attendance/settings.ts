@@ -22,9 +22,11 @@ export interface AttendanceSettings {
   directorWhatsapp: string | null;
   alertMode: AlertMode;
   digestIntervalMinutes: number;
+  /** When to tell the Director who has not checked in: 'off' or a time of day such as '10:00'. */
+  unmarkedAlertTime: string;
   linkBaseUrl: string;
   templateLanguage: string;
-  templates: { checkin: string; checkout: string; late: string; exception: string; missingOut: string; digest: string };
+  templates: { checkin: string; checkout: string; late: string; exception: string; missingOut: string; digest: string; unmarked: string };
   /** Template names for leave and permission messages (editable in the app). */
   leaveTemplates: { leaveRequest: string; permissionRequest: string; leaveDecision: string; permissionDecision: string };
 }
@@ -46,6 +48,7 @@ export const SETTING_DEFAULTS: AttendanceSettings = {
   directorWhatsapp: null,
   alertMode: 'individual',
   digestIntervalMinutes: 60,
+  unmarkedAlertTime: 'off',
   linkBaseUrl: '',
   templateLanguage: 'en',
   templates: {
@@ -55,6 +58,7 @@ export const SETTING_DEFAULTS: AttendanceSettings = {
     exception: 'attendance_exception',
     missingOut: 'attendance_missing_out',
     digest: 'attendance_digest',
+    unmarked: 'attendance_unmarked',
   },
   leaveTemplates: {
     leaveRequest: 'leave_request', permissionRequest: 'permission_request',
@@ -86,6 +90,10 @@ export const SETTING_RULES: Record<string, Rule> = {
   missing_out_after_minutes: intBetween(0, 720),
   selfie_retention_days: intBetween(1, 3650),
   digest_interval_minutes: intBetween(5, 1440),
+  unmarked_alert_time: {
+    validate: v => v === 'off' || (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)),
+    description: 'off, or a time of day such as 10:00',
+  },
   allow_attendance_outside_academic_year: { validate: v => typeof v === 'boolean', description: 'on or off' },
   auto_approve_normal_checkins: { validate: v => typeof v === 'boolean', description: 'on or off' },
   director_whatsapp_e164: {
@@ -119,6 +127,7 @@ export const SETTING_RULES: Record<string, Rule> = {
   template_exception: templateName,
   template_missing_out: templateName,
   template_digest: templateName,
+  template_unmarked: templateName,
   // Leave and permission settings (migration 07). The cap is read by the database on every
   // request, so a change here takes effect immediately.
   leave_cap_per_campus_per_day: intBetween(1, 50),
@@ -176,6 +185,7 @@ export function parseSettings(rows: { key: string; value: unknown }[]): Attendan
     directorWhatsapp: pick<string | null>('director_whatsapp_e164', d.directorWhatsapp),
     alertMode: pick<AlertMode>('alert_mode', d.alertMode),
     digestIntervalMinutes: pick('digest_interval_minutes', d.digestIntervalMinutes),
+    unmarkedAlertTime: pick('unmarked_alert_time', d.unmarkedAlertTime),
     linkBaseUrl: pick('attendance_link_base_url', d.linkBaseUrl),
     templateLanguage: pick('whatsapp_template_language', d.templateLanguage),
     templates: {
@@ -185,6 +195,7 @@ export function parseSettings(rows: { key: string; value: unknown }[]): Attendan
       exception: pick('template_exception', d.templates.exception),
       missingOut: pick('template_missing_out', d.templates.missingOut),
       digest: pick('template_digest', d.templates.digest),
+      unmarked: pick('template_unmarked', d.templates.unmarked),
     },
     leaveTemplates: {
       leaveRequest: pick('template_leave_request', d.leaveTemplates.leaveRequest),

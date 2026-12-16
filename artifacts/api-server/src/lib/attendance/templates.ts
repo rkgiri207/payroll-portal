@@ -7,7 +7,7 @@
  * no template (see messages.ts).
  */
 
-export type DirectorTemplateKey = 'checkin' | 'checkout' | 'late' | 'exception' | 'missingOut' | 'digest';
+export type DirectorTemplateKey = 'checkin' | 'checkout' | 'late' | 'exception' | 'missingOut' | 'digest' | 'unmarked';
 
 interface TemplateDefinition {
   /** Default Meta template name; the live name is a setting editable in the app. */
@@ -47,6 +47,11 @@ export const DIRECTOR_TEMPLATES: Record<DirectorTemplateKey, TemplateDefinition>
     defaultName: 'attendance_digest',
     body: 'Attendance summary for {{1}} as of {{2}}: Present {{3}}, Late {{4}}, Unmarked {{5}}, Open exceptions {{6}}. Details: {{7}}. This is an automated alert.',
     examples: ['02 Mar 2026', '11:00 AM', '41', '3', '6', '1', 'https://example.com/attendance'],
+  },
+  unmarked: {
+    defaultName: 'attendance_unmarked',
+    body: 'Not marked yet: as of {{1}} on {{2}}, {{3}} employees have not checked IN: {{4}}. Please review: {{5}}. This is an automated alert.',
+    examples: ['10:00 AM', '02 Mar 2026', '3', 'Main Campus: Asha Rao, Ravi Kumar; North Campus: Meena Devi', 'https://example.com/attendance'],
   },
 };
 

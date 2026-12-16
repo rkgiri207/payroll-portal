@@ -80,3 +80,7 @@ tar -xzf backup.tar.gz -C an-empty-folder
 
 Inside are `database.dump` (PostgreSQL custom format) and `files/`. They hold salary, bank and personal
 details: delete them when finished.
+
+## Selfie photos are not backed up
+
+The bucket `attendance-selfies` is skipped (`SKIPPED_BUCKETS` in `scripts/backup/run.mjs`) to save storage. Every backup records this as `skipped` in its manifest. A restore brings back all data and all other files, but not selfie photos; the check-in records themselves are in the database and are restored.

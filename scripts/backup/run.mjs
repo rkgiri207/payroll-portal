@@ -89,6 +89,9 @@ export async function schemaHash(config, exec) {
   return createHash('sha256').update(columns.replace(/\r/g, '').trim()).digest('hex').slice(0, 16);
 }
 
+/** Selfie photos are not backed up: they are large, kept only for the retention days, and the check-in records stay in the database. */
+export const SKIPPED_BUCKETS = ['attendance-selfies'];
+
 async function collect(config, work, storage, exec, step = async () => {}) {
   const data = join(work, 'data');
   await mkdir(data, { recursive: true });
@@ -102,6 +105,7 @@ async function collect(config, work, storage, exec, step = async () => {}) {
   await step('Copying uploaded files');
   let files = 0;
   for (const bucket of await storage.buckets()) {
+    if (SKIPPED_BUCKETS.includes(bucket)) continue;
     for (const path of await storage.listFiles(bucket)) {
       if (path.split('/').includes('..')) throw new Error('A stored file has an unsafe name');
       const target = join(data, 'files', bucket, path);
@@ -110,7 +114,7 @@ async function collect(config, work, storage, exec, step = async () => {}) {
       files += 1;
     }
   }
-  return { files, schema };
+  return { files, schema, skipped: SKIPPED_BUCKETS };
 }
 
 async function prune(r2, prefix, work, now) {
@@ -153,7 +157,7 @@ export async function backup(config, { exec = run, fetcher = fetch, now = new Da
     await decryptFile(sealed, check, config.BACKUP_PASSPHRASE);
     if (await sha256File(check) !== await sha256File(packed)) throw new Error('The encrypted copy did not open correctly');
     await r2.upload(sealed, `${prefix}${id}.ppbk`);
-    const done = { ...manifest, status: 'OK', size: (await stat(sealed)).size, files: found.files, schema: found.schema, commit: process.env.GITHUB_SHA ?? null };
+    const done = { ...manifest, status: 'OK', size: (await stat(sealed)).size, files: found.files, skipped: found.skipped, schema: found.schema, commit: process.env.GITHUB_SHA ?? null };
     await saveManifest(done);
     log(`Backup ${id} saved: ${done.size} bytes, ${done.files} uploaded files.`);
     // Tidying old copies must not turn a good backup into a failed one.

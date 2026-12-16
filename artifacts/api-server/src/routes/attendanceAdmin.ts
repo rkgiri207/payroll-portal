@@ -439,7 +439,7 @@ router.get('/dashboard', handle(async (req, res) => {
 
   const reviewSince = addDays(ist.workDate, -14);
   const [settings, summary, campuses, feed, alertProblems, pendingReview, onLeave, permissionsToday, pending, calendarLeave, notice] = await Promise.all([
-    loadSettings(db), getDaySummary(db, viewDate, viewWeekday), getCampusSummaries(db, viewDate, viewWeekday),
+    loadSettings(db), getDaySummary(db, viewDate, viewWeekday, nowMinuteFor(viewDate, ist)), getCampusSummaries(db, viewDate, viewWeekday, nowMinuteFor(viewDate, ist)),
     getTodayFeed(db, viewDate), listAlertProblems(db), countPendingReview(db, reviewSince),
     listOnLeaveToday(db, viewDate), listPermissionsToday(db, viewDate), countPendingApprovals(db),
     leaveCalendar(db, calendarWindow(ist.workDate).from, calendarWindow(ist.workDate).to), getDayNotice(db, viewDate),
@@ -595,10 +595,13 @@ router.get('/dashboard/month', handle(async (req, res) => {
   res.json({ today, ...(await getMonthView(db, { month, today })) });
 }));
 
+/** The India minute of the day for today's view, null for any other day (people on morning half-day leave are excused only today, until their afternoon starts). */
+const nowMinuteFor = (viewDate: string, ist: { workDate: string; minuteOfDay: number }): number | null => (viewDate === ist.workDate ? ist.minuteOfDay : null);
+
 router.get('/unmarked', handle(async (req, res) => {
   const ist = istParts(new Date());
   const viewDate = pickViewDate(req.query.date, ist.workDate);
-  res.json({ workDate: viewDate, unmarked: await listUnmarked(db, viewDate, viewDate === ist.workDate ? ist.weekday : weekdayOf(viewDate)) });
+  res.json({ workDate: viewDate, unmarked: await listUnmarked(db, viewDate, viewDate === ist.workDate ? ist.weekday : weekdayOf(viewDate), 300, nowMinuteFor(viewDate, ist)) });
 }));
 
 // ── Exceptions and reviews ────────────────────────────────────────────────────

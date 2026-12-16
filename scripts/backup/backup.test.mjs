@@ -71,7 +71,8 @@ async function rehearse({ failDump = false } = {}) {
     throw new Error(`unexpected ${command}`);
   };
   const fetcher = async (url, init) => {
-    if (url.endsWith('/bucket')) return Response.json([{ id: 'payslips' }]);
+    if (url.endsWith('/bucket')) return Response.json([{ id: 'payslips' }, { id: 'attendance-selfies' }]);
+    if (url.includes('/object/list/attendance-selfies')) throw new Error('selfie photos must not be read');
     if (url.includes('/object/list/')) {
       const { prefix } = JSON.parse(init.body);
       return Response.json(prefix === '' ? [{ name: '2026', id: null }] : [{ name: 'one.pdf', id: 'x' }]);
@@ -91,6 +92,7 @@ test('a whole backup holds the database and the uploaded files, encrypted, with 
   const done = await go();
   assert.equal(done.status, 'OK');
   assert.equal(done.files, 1);
+  assert.deepEqual(done.skipped, ['attendance-selfies']);
   const base = `test/backups/${done.id}`;
   assert.deepEqual([...stored.keys()].sort(), [`${base}.json`, `${base}.ppbk`]);
   await decryptFile(stored.get(`${base}.ppbk`), join(r2, 'opened.tar.gz'), PASS);

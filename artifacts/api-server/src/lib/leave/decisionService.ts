@@ -1,5 +1,6 @@
 import { writeAudit } from '../attendance/auditStore';
 import { withTransaction, type PoolLike, type Queryable } from '../attendance/db';
+import { recheckCheckIn } from '../attendance/permissionLate';
 import { autoPaidChoice, paidCandidates } from './autoPaid';
 import { splitPaidLop, type InsufficientBalance } from './balance';
 import { balancesFor } from './recalculate';
@@ -125,6 +126,8 @@ export async function approveLeave(
           [request.employeeId, leaveTypeId, request.academicYearId, -split.paidDays, request.startDate, request.id, input.userId],
         );
       }
+      // Approved morning half-day leave moves the day's start to the afternoon: work today's check-in out again.
+      if (request.dayMode === 'FIRST_HALF') await recheckCheckIn(q, request.employeeId, request.startDate, request.id, 'Leave');
       const done = await lockRequest(q, request.id);
       return { status: 'DONE', request: done! };
     });
@@ -193,6 +196,7 @@ export async function cancelLeave(
       `update leave_requests set status = 'CANCELLED', cancelled_at = now(), cancelled_by = $2, cancel_reason = $3 where id = $1`,
       [request.id, input.canceller.by, reason === '' ? null : reason],
     );
+    if (request.status === 'APPROVED' && request.dayMode === 'FIRST_HALF') await recheckCheckIn(q, request.employeeId, request.startDate, request.id, 'Leave');
     return { status: 'DONE', request: (await lockRequest(q, request.id))! };
   });
 }

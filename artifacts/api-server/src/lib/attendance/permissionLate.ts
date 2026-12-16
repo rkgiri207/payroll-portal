@@ -1,6 +1,8 @@
 /**
  * An approved permission that covers the start of the shift moves that day's start to the end of the permission.
- * The usual grace applies after it, and late minutes are counted the usual way. Only that date is affected.
+ * So does approved morning half-day leave: the day then starts when the afternoon half starts (the campus's own time,
+ * or the middle of the shift when it has none). The usual grace applies after it, and late minutes are counted the
+ * usual way. Only that date is affected. Afternoon half-day leave does not change the start.
  */
 import { writeAudit } from './auditStore';
 import type { Queryable } from './db';
@@ -20,13 +22,39 @@ export function permittedStart(loginMinutes: number, spans: Span[]): number {
 
 const asTime = (minutes: number): string => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 
-async function approvedSpans(q: Queryable, employeeId: number, date: string): Promise<Span[]> {
+/** The middle of the shift, used when the campus has not set when its afternoon starts. */
+export const shiftMiddle = (loginMinutes: number, logoutMinutes: number): number => Math.round((loginMinutes + logoutMinutes) / 2);
+
+/**
+ * The morning that approved first-half leave covers on this date: from the shift's start to the afternoon start.
+ * Read with to_jsonb so it also works before migration 27 (no afternoon time yet: the middle of the shift is used).
+ */
+async function morningLeaveSpan(q: Queryable, employeeId: number, date: string, loginMinutes: number, logoutMinutes: number | null): Promise<Span | null> {
+  const { rows } = await q.query<{ afternoon: string | null }>(
+    `select to_jsonb(c)->>'afternoon_start' as afternoon
+       from leave_request_days d
+       join leave_requests r on r.id = d.request_id
+       join campuses c on c.id = d.campus_id
+      where d.employee_id = $1 and d.leave_date = $2::date and d.counts_toward_cap and d.fraction = 0.5
+        and r.status = 'APPROVED' and r.day_mode = 'FIRST_HALF'
+      limit 1`,
+    [employeeId, date],
+  );
+  if (rows.length === 0) return null;
+  const set = rows[0]!.afternoon ? timeToMinutes(rows[0]!.afternoon) : null;
+  const end = set ?? (logoutMinutes === null ? null : shiftMiddle(loginMinutes, logoutMinutes));
+  return end !== null && end > loginMinutes ? { start: loginMinutes, end } : null;
+}
+
+async function approvedSpans(q: Queryable, employeeId: number, date: string, loginMinutes: number, logoutMinutes: number | null): Promise<Span[]> {
   const { rows } = await q.query<{ start_time: string; end_time: string }>(
     `select start_time::text as start_time, end_time::text as end_time from permission_requests
       where employee_id = $1 and permission_date = $2::date and status = 'APPROVED'`,
     [employeeId, date],
   );
-  return rows.map(r => ({ start: timeToMinutes(r.start_time), end: timeToMinutes(r.end_time) }));
+  const spans = rows.map(r => ({ start: timeToMinutes(r.start_time), end: timeToMinutes(r.end_time) }));
+  const morning = await morningLeaveSpan(q, employeeId, date, loginMinutes, logoutMinutes);
+  return morning ? [...spans, morning] : spans;
 }
 
 /** On time or late at this minute, allowing for approved permissions. Permissions are only read for a late arrival. */
@@ -35,7 +63,8 @@ export async function judgeWithPermission(
 ): Promise<PunctualityResult> {
   const plain = evaluatePunctuality(shift, minute);
   if (!shift || plain.punctuality !== 'LATE') return plain;
-  const start = permittedStart(timeToMinutes(shift.loginTime), await approvedSpans(q, employeeId, date));
+  const login = timeToMinutes(shift.loginTime);
+  const start = permittedStart(login, await approvedSpans(q, employeeId, date, login, timeToMinutes(shift.logoutTime)));
   return evaluatePunctuality({ ...shift, loginTime: asTime(start) }, minute);
 }
 
@@ -43,9 +72,9 @@ export async function judgeWithPermission(
  * Work the day's check-in out again after a permission is approved or cancelled. Before migration 22 the database
  * refuses the change; the permission decision itself still goes through.
  */
-export async function recheckCheckIn(q: Queryable, employeeId: number, date: string, permissionId: string): Promise<void> {
-  const { rows } = await q.query<{ id: string; punctuality: string; late_minutes: number | null; login: string; grace: number; at: string }>(
-    `select id, punctuality, late_minutes, shift_login_time::text as login, coalesce(shift_grace_minutes, 0) as grace,
+export async function recheckCheckIn(q: Queryable, employeeId: number, date: string, sourceId: string, source: 'Permission' | 'Leave' = 'Permission'): Promise<void> {
+  const { rows } = await q.query<{ id: string; punctuality: string; late_minutes: number | null; login: string; logout: string | null; grace: number; at: string }>(
+    `select id, punctuality, late_minutes, shift_login_time::text as login, shift_logout_time::text as logout, coalesce(shift_grace_minutes, 0) as grace,
             to_char(server_ts at time zone 'Asia/Kolkata', 'HH24:MI') as at
        from attendance_events
       where employee_id = $1 and work_date = $2::date and event_type = 'IN' and is_valid
@@ -54,7 +83,8 @@ export async function recheckCheckIn(q: Queryable, employeeId: number, date: str
   );
   const event = rows[0];
   if (!event) return;
-  const start = permittedStart(timeToMinutes(event.login), await approvedSpans(q, employeeId, date));
+  const login = timeToMinutes(event.login);
+  const start = permittedStart(login, await approvedSpans(q, employeeId, date, login, event.logout ? timeToMinutes(event.logout) : null));
   const late = timeToMinutes(event.at) - (start + Number(event.grace));
   const next = late > 0 ? { punctuality: 'LATE', lateMinutes: late } : { punctuality: 'ON_TIME', lateMinutes: null };
   if (next.punctuality === event.punctuality && next.lateMinutes === event.late_minutes) return;
@@ -72,6 +102,6 @@ export async function recheckCheckIn(q: Queryable, employeeId: number, date: str
   }
   await writeAudit(q, {
     actorType: 'SYSTEM', action: 'LATE_MARK_RECHECKED', entityType: 'attendance_event', entityId: event.id,
-    oldValue: { punctuality: event.punctuality, lateMinutes: event.late_minutes }, newValue: next, reason: `Permission ${permissionId}`,
+    oldValue: { punctuality: event.punctuality, lateMinutes: event.late_minutes }, newValue: next, reason: `${source} ${sourceId}`,
   });
 }

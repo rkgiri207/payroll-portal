@@ -156,6 +156,7 @@ test('a failing leave accrual does not stop the other steps', async () => {
 test('one failing step does not stop the others', async () => {
   const db = new FakeDb()
     .on(/from attendance_settings/, { rows: [] })
+    .on(/ev.punctuality = 'LATE'/, { rows: [] })
     .on(/from attendance_events ev/, () => { throw new Error('boom'); })
     .on(/with due as/, { rows: [{
       id: 'm1', recipient_type: 'EMPLOYEE', recipient_e164: '919849136605', kind: 'HELP', delivery_mode: 'TEXT',

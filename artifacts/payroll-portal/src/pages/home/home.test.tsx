@@ -50,7 +50,8 @@ test('late people and people not yet in are listed per campus, first check-in on
 
 test('a campus row opens to show its late and unmarked people', () => {
   const campus = { campusId: 1, campusName: 'Main', expected: 30, present: 28, late: 1, unmarked: 1, onLeave: 0 };
-  const dash = { feed: [ev({ punctuality: 'LATE', lateMinutes: 12, employeeName: 'Late One' })], campuses: [campus] } as unknown as Dashboard;
+  const half = { employeeId: 5, employeeCode: 'T5', employeeName: 'Half Day', campusName: 'Main', leaveType: 'Casual Leave', halfDay: true, dayMode: 'FIRST_HALF', startDate: '2026-12-16', endDate: '2026-12-16', totalDays: 0.5 };
+  const dash = { feed: [ev({ punctuality: 'LATE', lateMinutes: 12, employeeName: 'Late One' })], campuses: [campus], leave: { onLeave: [half] } } as unknown as Dashboard;
   const unmarked: UnmarkedEmployee[] = [{ employeeId: 9, employeeCode: 'T9', employeeName: 'Not In', campusName: 'Main' }];
   const closed = renderToStaticMarkup(<CampusRow campus={campus} dash={dash} unmarked={unmarked} />);
   assert.match(closed, /28 of 30 in/);
@@ -59,6 +60,9 @@ test('a campus row opens to show its late and unmarked people', () => {
   assert.match(open, /Late One/);
   assert.match(open, /12 min late/);
   assert.match(open, /Not In/);
+  assert.match(open, /On half-day leave \(1\)/);
+  assert.match(open, /Half Day[\s\S]*On leave \(morning\)/);
+  assert.doesNotMatch(closed, /Half Day/);
 });
 
 test('greeting and the payroll step', () => {
@@ -104,7 +108,7 @@ test('the shared page header shows the trail, title, help and actions', () => {
 });
 
 import { ComingUpCard } from '../dashboard';
-import { comingUp, leaveTitle, shortDay } from './home-helpers';
+import { comingUp, halfDayLeave, leaveTitle, shortDay } from './home-helpers';
 
 test('coming up lists holidays, new leave and an unfinished payroll, soonest first', () => {
   const rows = comingUp({
@@ -156,4 +160,15 @@ test('status labels use one green, yellow and red everywhere', () => {
   assert.match(renderToStaticMarkup(<Badge variant="success">Set</Badge>), /text-success/);
   assert.match(renderToStaticMarkup(<Badge variant="warning">Late</Badge>), /text-warning/);
   assert.match(renderToStaticMarkup(<Badge variant="destructive">Missing</Badge>), /text-destructive/);
+});
+
+test('people on half-day leave are listed by campus, as morning or afternoon', () => {
+  const item = (employeeId: number, employeeName: string, campusName: string, dayMode: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF') =>
+    ({ employeeId, employeeCode: 'T' + employeeId, employeeName, campusName, leaveType: 'Casual Leave', halfDay: dayMode !== 'FULL', dayMode, startDate: '2026-12-16', endDate: '2026-12-16', totalDays: dayMode === 'FULL' ? 1 : 0.5 });
+  const list = halfDayLeave('Main Campus', [
+    item(2, 'Test Two', 'Main Campus', 'SECOND_HALF'), item(1, 'Test One', 'Main Campus', 'FIRST_HALF'),
+    item(3, 'Test Three', 'Main Campus', 'FULL'), item(4, 'Test Four', 'North Campus', 'FIRST_HALF'),
+  ]);
+  assert.deepEqual(list.map(p => [p.name, p.label]), [['Test One', 'On leave (morning)'], ['Test Two', 'On leave (afternoon)']]);
+  assert.deepEqual(halfDayLeave('Elsewhere', []), []);
 });

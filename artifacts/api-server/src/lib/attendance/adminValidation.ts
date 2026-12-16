@@ -41,6 +41,8 @@ export interface CampusInput {
   /** The campus Head Master, who also gets leave and permission alerts (no buttons). Both empty = none. */
   hmName: string | null;
   hmWhatsapp: string | null;
+  /** When the afternoon half starts (HH:MM), for people on morning half-day leave. Empty = the middle of the shift. */
+  afternoonStart: string | null;
 }
 
 /** `defaults` supplies the radius when the admin leaves it blank (a setting, not hardcoded). */
@@ -85,10 +87,16 @@ export function validateCampus(body: unknown, defaults: { geofenceRadiusM: numbe
     if (!hmWhatsapp) return fail('Enter a valid 10-digit Indian mobile number for the H.M. (with or without +91)');
   }
 
+  let afternoonStart: string | null = null;
+  if (body.afternoonStart !== undefined && body.afternoonStart !== null && String(body.afternoonStart).trim() !== '') {
+    if (!hhmm(body.afternoonStart)) return fail('The afternoon start must look like 13:00');
+    afternoonStart = body.afternoonStart;
+  }
+
   return ok({
     code: code.value!.toUpperCase(), name: name.value!, address: address.value,
     latitude, longitude, geofenceRadiusM: radius, requiredAccuracyM, isActive: body.isActive !== false,
-    hmName: hmName.value, hmWhatsapp,
+    hmName: hmName.value, hmWhatsapp, afternoonStart,
   });
 }
 

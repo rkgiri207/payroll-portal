@@ -7,6 +7,8 @@ import type { ServiceDeps } from './attendanceService';
 import { openException } from './exceptionStore';
 import { processOutbox, type ProcessSummary } from './outboxWorker';
 import { countActivitySince, findInsWithoutOut, getDaySummary } from './rosterStore';
+import { onAfternoonLeave, recheckMorningLeaveLates } from './halfDayLeave';
+import { recheckCheckIn } from './permissionLate';
 import { loadSettings, type AttendanceSettings } from './settings';
 import { runAccrualOncePerDay } from '../leave/accrualService';
 import { istParts, timeToMinutes, type IstParts } from './time';
@@ -48,6 +50,8 @@ export async function flagMissingOuts(deps: ServiceDeps, settings: AttendanceSet
 
   for (const c of candidates) {
     if (!isMissingOutDue(c.workDate, c.shiftLogoutTime, settings.missingOutAfterMinutes, ist)) continue;
+    // Someone on afternoon half-day leave goes home at midday: no check-out is expected at the end of the shift.
+    if (await onAfternoonLeave(deps.pool, c.employeeId, c.workDate)) continue;
     await withTransaction(deps.pool, async q => {
       const id = await openException(q, {
         employeeId: c.employeeId, campusId: c.campusId, workDate: c.workDate, kind: 'MISSING_OUT',
@@ -89,7 +93,7 @@ export async function maybeQueueDigest(deps: ServiceDeps, settings: AttendanceSe
   const since = lastSent && lastSent > startOfDay ? lastSent : startOfDay;
   if ((await countActivitySince(deps.pool, since)) === 0) return false;
 
-  const summary = await getDaySummary(deps.pool, ist.workDate, ist.weekday);
+  const summary = await getDaySummary(deps.pool, ist.workDate, ist.weekday, ist.minuteOfDay);
   if (summary.expected === 0 && summary.present === 0) return false;
 
   const slot = Math.floor(ist.minuteOfDay / Math.max(settings.digestIntervalMinutes, 1));
@@ -130,6 +134,12 @@ export async function runSweep(deps: ServiceDeps): Promise<SweepSummary> {
 
   try { summary.digestQueued = await maybeQueueDigest(deps, settings, ist); }
   catch { summary.failedSteps.push('digest'); }
+
+  // Late marks from before the half-day rule: today's and yesterday's are judged again for people on morning half-day leave.
+  try {
+    await recheckMorningLeaveLates(deps.pool, shiftDate(ist.workDate, -1), ist.workDate, (employeeId, date) =>
+      withTransaction(deps.pool, q => recheckCheckIn(q, employeeId, date, 'sweep', 'Leave')));
+  } catch { summary.failedSteps.push('halfDayLateRecheck'); }
 
   // Monthly leave accrual: does its work once a day, and is safe to repeat.
   try {

@@ -1,4 +1,4 @@
-import type { FeedEvent, UnmarkedEmployee } from '../attendance/api';
+import type { FeedEvent, OnLeaveItem, UnmarkedEmployee } from '../attendance/api';
 
 /** What the home page shows, worked out from data the app already has. Pure, so each rule is easy to check. */
 
@@ -27,6 +27,16 @@ export function attentionItems(i: AttentionInput): AttentionItem[] {
 }
 
 export interface CampusPeople { late: { id: number; name: string; at: string; minutes: number | null }[]; unmarked: { id: number; name: string; code: string }[] }
+
+export interface HalfDayPerson { id: number; name: string; label: 'On leave (morning)' | 'On leave (afternoon)' }
+
+/** People on approved half-day leave today at one campus, for the list under the campus row. */
+export function halfDayLeave(campusName: string, onLeave: OnLeaveItem[]): HalfDayPerson[] {
+  return onLeave
+    .filter(p => p.campusName === campusName && p.halfDay && p.dayMode !== 'FULL')
+    .map(p => ({ id: p.employeeId, name: p.employeeName, label: p.dayMode === 'SECOND_HALF' ? 'On leave (afternoon)' as const : 'On leave (morning)' as const }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 
 /** Who is late and who has not checked in, for one campus. Only the first check-in of the day counts. */
 export function campusPeople(campusName: string, feed: FeedEvent[], unmarked: UnmarkedEmployee[]): CampusPeople {
@@ -63,7 +73,7 @@ export function payrollStepIndex(draft: { status: string } | null | undefined, s
 
 // ── Coming up ─────────────────────────────────────────────────────────────────
 export interface UpcomingHoliday { name: string; kind: string; startDate: string; endDate: string }
-export interface UpcomingLeave { employeeId: number; employeeName?: string; startDate: string; endDate: string }
+export interface UpcomingLeave { employeeId: number; employeeName?: string; startDate: string; endDate: string; dayMode?: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF' }
 export interface ComingRow { key: string; title: string; when: string; pill: string; tone: 'warn' | 'neutral'; href: string; sort: string }
 
 const addDaysIso = (iso: string, n: number): string => {
@@ -105,7 +115,7 @@ export function comingUp(input: {
   const byStart = new Map<string, Map<number, string | undefined>>();
   for (const l of input.leaves) {
     if (l.startDate <= input.today || l.startDate > end) continue;
-    const set = byStart.get(l.startDate) ?? new Map<number, string | undefined>(); set.set(l.employeeId, l.employeeName); byStart.set(l.startDate, set);
+    const set = byStart.get(l.startDate) ?? new Map<number, string | undefined>(); set.set(l.employeeId, l.employeeName && l.dayMode === 'FIRST_HALF' ? `${l.employeeName} (morning half)` : l.employeeName && l.dayMode === 'SECOND_HALF' ? `${l.employeeName} (afternoon half)` : l.employeeName); byStart.set(l.startDate, set);
   }
   for (const [date, set] of [...byStart.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     rows.push({ key: `l${date}`, title: leaveTitle([...set.values()]), when: `from ${shortDay(date)}`, pill: 'Leave', tone: 'neutral', href: '/leave/requests', sort: `1${date}` });

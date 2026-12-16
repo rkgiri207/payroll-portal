@@ -19,7 +19,7 @@ import { permissionRange } from "@/pages/attendance/dashboard-stats"
 import { keys as attendanceKeys, useMe as useAttendanceAccess } from "@/pages/attendance/use-attendance"
 import { calcGet, calcKeys, useCalcMe, type BankRow, type DraftListItem, type DraftView } from "@/pages/payroll-calc/api"
 import { monthLabel, previousMonth, rupees } from "@/pages/payroll-calc/helpers"
-import { attentionItems, campusPeople, comingUp, greeting, PAYROLL_STEPS, payrollStepIndex, type AttentionItem, type ComingRow, type UpcomingHoliday } from "@/pages/home/home-helpers"
+import { attentionItems, campusPeople, comingUp, greeting, halfDayLeave, PAYROLL_STEPS, payrollStepIndex, type AttentionItem, type ComingRow, type UpcomingHoliday } from "@/pages/home/home-helpers"
 import { DeclareDayDialog } from "@/pages/home/declare-day-dialog"
 import { serviceEndsThisMonth } from "@/lib/service-end"
 
@@ -60,6 +60,7 @@ export function CampusRow({ campus, dash, unmarked, startOpen = false }: { campu
   const [open, setOpen] = useState(startOpen)
   const rate = campusRate(campus)
   const people = campusPeople(campus.campusName, dash.feed, unmarked)
+  const onHalfLeave = halfDayLeave(campus.campusName, dash.leave?.onLeave ?? [])
   return (
     <div className="border-t first:border-t-0" data-testid="campus-row">
       <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)} className="flex w-full items-center gap-3 rounded-md px-1 py-2.5 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -84,6 +85,16 @@ export function CampusRow({ campus, dash, unmarked, startOpen = false }: { campu
               </div>
             ))}
           </div>
+          {onHalfLeave.length > 0 && (
+            <div data-testid="campus-half-leave">
+              <p className="mb-1 flex items-center gap-2 text-xs font-semibold"><span className="h-2 w-2 rounded-full bg-sky-500" />On half-day leave ({onHalfLeave.length})</p>
+              {onHalfLeave.map(p => (
+                <div key={p.id} className="mb-1 flex justify-between gap-3 rounded-md bg-muted/40 px-3 py-1.5 text-sm">
+                  <span>{p.name}</span><span className="text-xs text-sky-500">{p.label}</span>
+                </div>
+              ))}
+            </div>
+          )}
           <div>
             <p className="mb-1 flex items-center gap-2 text-xs font-semibold"><span className="h-2 w-2 rounded-full bg-red-500" />Not marked yet ({people.unmarked.length})</p>
             {people.unmarked.length === 0 && <p className="text-xs text-muted-foreground">Everyone expected has checked in.</p>}
@@ -265,7 +276,7 @@ export default function DashboardPage() {
   const coming = comingUp({
     today: d?.workDate ?? upcoming.data?.today ?? todayIst(),
     holidays: upcoming.data?.holidays ?? [],
-    leaves: d?.leave.calendar.items.map(i => ({ employeeId: i.employeeId, employeeName: i.employeeName, startDate: i.startDate, endDate: i.endDate })) ?? [],
+    leaves: d?.leave.calendar.items.map(i => ({ employeeId: i.employeeId, employeeName: i.employeeName, startDate: i.startDate, endDate: i.endDate, dayMode: i.dayMode })) ?? [],
     payroll: hasCalc && drafts.data ? { monthName: monthLabel(month, year).split(" ")[0] ?? "", finalised: Boolean(finalised) } : null,
   })
   const items = attentionItems({

@@ -6,3 +6,7 @@
 # Employee permission-form links open the small, separate permission page.
 # NOT /p/*: that path belongs to the public payslip links and must reach the API untouched.
 /pm/*    /permission.html    200
+
+# /attendance is a portal page, but a file called attendance.html exists, and Netlify would show that file on a reload.
+# The ! makes this rule win over the file.
+/attendance    /index.html    200!

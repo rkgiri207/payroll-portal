@@ -114,7 +114,7 @@ export interface OnLeaveItem {
 export interface PermissionToday { employeeId: number; employeeCode: string; employeeName: string; campusName: string; startTime: string; endTime: string; reason: string }
 /** One person on approved leave on one day, with the whole request's dates. */
 export interface CalendarLeave {
-  date: string; employeeId: number; employeeCode: string; employeeName: string; leaveType: string; halfDay: boolean;
+  date: string; employeeId: number; employeeCode: string; employeeName: string; leaveType: string; halfDay: boolean; dayMode?: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF';
   startDate: string; endDate: string;
 }
 export interface LeaveCalendar { from: string; to: string; items: CalendarLeave[] }

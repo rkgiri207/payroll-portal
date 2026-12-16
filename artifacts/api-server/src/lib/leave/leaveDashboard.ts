@@ -18,7 +18,7 @@ export async function listOnLeaveToday(q: Queryable, date: string, limit = 300):
     id: number; employee_code: string; employee_name: string; campus_name: string; leave_type: string; fraction: number;
     day_mode: OnLeaveItem['dayMode']; start_date: string; end_date: string; total_days: number;
   }>(
-    `select e.id, e.employee_code, e.employee_name, c.name as campus_name, t.name as leave_type, d.fraction::float8 as fraction,
+    `select e.id, e.employee_code, e.employee_name, c.name as campus_name, t.name as leave_type, d.fraction::float8 as fraction, r.day_mode,
             r.day_mode, to_char(r.start_date, 'YYYY-MM-DD') as start_date, to_char(r.end_date, 'YYYY-MM-DD') as end_date,
             r.total_days::float8 as total_days
        from leave_request_days d
@@ -72,7 +72,7 @@ export async function countPendingApprovals(q: Queryable): Promise<{ leave: numb
 
 /** One person on approved leave on one day. A half-day means they still work the other half. */
 export interface CalendarLeave {
-  date: string; employeeId: number; employeeCode: string; employeeName: string; leaveType: string; halfDay: boolean;
+  date: string; employeeId: number; employeeCode: string; employeeName: string; leaveType: string; halfDay: boolean; dayMode: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF';
   /** The whole request this day belongs to, so a multi-day leave can be shown as one range. */
   startDate: string; endDate: string;
 }
@@ -92,7 +92,7 @@ export function calendarWindow(today: string): { from: string; to: string } {
 /** Everyone with approved leave on each day from `from` to `to`. Days with nobody on leave are simply absent. */
 export async function leaveCalendar(q: Queryable, from: string, to: string, limit = 3000): Promise<CalendarLeave[]> {
   const { rows } = await q.query<{
-    leave_date: string; id: number; employee_code: string; employee_name: string; leave_type: string; fraction: number;
+    leave_date: string; id: number; employee_code: string; employee_name: string; leave_type: string; fraction: number; day_mode: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF';
     start_date: string; end_date: string;
   }>(
     `select to_char(d.leave_date, 'YYYY-MM-DD') as leave_date, e.id, e.employee_code, e.employee_name, t.name as leave_type, d.fraction::float8 as fraction,
@@ -107,7 +107,7 @@ export async function leaveCalendar(q: Queryable, from: string, to: string, limi
     [from, to, limit],
   );
   return rows.map(r => ({
-    date: r.leave_date, employeeId: r.id, employeeCode: r.employee_code, employeeName: r.employee_name, leaveType: r.leave_type, halfDay: r.fraction < 1,
+    date: r.leave_date, employeeId: r.id, employeeCode: r.employee_code, employeeName: r.employee_name, leaveType: r.leave_type, halfDay: r.fraction < 1, dayMode: r.day_mode,
     startDate: r.start_date, endDate: r.end_date,
   }));
 }

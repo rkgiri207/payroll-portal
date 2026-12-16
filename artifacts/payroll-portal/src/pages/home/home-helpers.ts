@@ -73,7 +73,7 @@ export function payrollStepIndex(draft: { status: string } | null | undefined, s
 
 // ── Coming up ─────────────────────────────────────────────────────────────────
 export interface UpcomingHoliday { name: string; kind: string; startDate: string; endDate: string }
-export interface UpcomingLeave { employeeId: number; employeeName?: string; startDate: string; endDate: string }
+export interface UpcomingLeave { employeeId: number; employeeName?: string; startDate: string; endDate: string; dayMode?: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF' }
 export interface ComingRow { key: string; title: string; when: string; pill: string; tone: 'warn' | 'neutral'; href: string; sort: string }
 
 const addDaysIso = (iso: string, n: number): string => {
@@ -115,7 +115,7 @@ export function comingUp(input: {
   const byStart = new Map<string, Map<number, string | undefined>>();
   for (const l of input.leaves) {
     if (l.startDate <= input.today || l.startDate > end) continue;
-    const set = byStart.get(l.startDate) ?? new Map<number, string | undefined>(); set.set(l.employeeId, l.employeeName); byStart.set(l.startDate, set);
+    const set = byStart.get(l.startDate) ?? new Map<number, string | undefined>(); set.set(l.employeeId, l.employeeName && l.dayMode === 'FIRST_HALF' ? `${l.employeeName} (morning half)` : l.employeeName && l.dayMode === 'SECOND_HALF' ? `${l.employeeName} (afternoon half)` : l.employeeName); byStart.set(l.startDate, set);
   }
   for (const [date, set] of [...byStart.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     rows.push({ key: `l${date}`, title: leaveTitle([...set.values()]), when: `from ${shortDay(date)}`, pill: 'Leave', tone: 'neutral', href: '/leave/requests', sort: `1${date}` });

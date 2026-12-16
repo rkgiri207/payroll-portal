@@ -95,7 +95,7 @@ export async function leaveCalendar(q: Queryable, from: string, to: string, limi
     leave_date: string; id: number; employee_code: string; employee_name: string; leave_type: string; fraction: number; day_mode: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF';
     start_date: string; end_date: string;
   }>(
-    `select to_char(d.leave_date, 'YYYY-MM-DD') as leave_date, e.id, e.employee_code, e.employee_name, t.name as leave_type, d.fraction::float8 as fraction,
+    `select to_char(d.leave_date, 'YYYY-MM-DD') as leave_date, e.id, e.employee_code, e.employee_name, t.name as leave_type, d.fraction::float8 as fraction, r.day_mode,
             to_char(r.start_date, 'YYYY-MM-DD') as start_date, to_char(r.end_date, 'YYYY-MM-DD') as end_date
        from leave_request_days d
        join leave_requests r on r.id = d.request_id and r.status = 'APPROVED'

@@ -53,3 +53,15 @@ test('late marks of people on morning half-day leave are judged again, one call 
   assert.equal(n, 2);
   assert.deepEqual(seen, ['7@2026-12-16', '9@2026-12-15']);
 });
+
+test('the leave calendar asks the database for the day mode and hands it on', async () => {
+  const { leaveCalendar } = await import('../leave/leaveDashboard');
+  let asked = '';
+  const q = { async query(sql: string) {
+    asked = sql;
+    return { rows: [{ leave_date: '2026-12-18', id: 1, employee_code: 'A1', employee_name: 'Asha K', leave_type: 'Earned Leave', fraction: 0.5, day_mode: 'SECOND_HALF', start_date: '2026-12-18', end_date: '2026-12-18' }], rowCount: 1 };
+  } } as unknown as Queryable;
+  const items = await leaveCalendar(q, '2026-12-01', '2026-12-31');
+  assert.match(asked, /r\.day_mode/);
+  assert.equal(items[0]!.dayMode, 'SECOND_HALF');
+});

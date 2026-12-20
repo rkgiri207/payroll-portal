@@ -1,3 +1,4 @@
+import { lengthText } from './permission-helpers';
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -31,7 +32,7 @@ export function PermissionEntryDialog({ onClose }: { onClose(): void }) {
   const [search, setSearch] = useState('');
   const [employee, setEmployee] = useState<EmployeeRow | null>(null);
   const [form, setForm] = useState({ date: '', startTime: '', endTime: '', reason: '' });
-  const [preview, setPreview] = useState<{ plan: { minutes: number }; charge?: { text: string } | null } | null>(null);
+  const [preview, setPreview] = useState<{ plan: { minutes: number }; charge?: { text: string; usedMinutes: number; thisMinutes: number; freeMinutes: number } | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [key, setKey] = useState(() => crypto.randomUUID());   // one key per attempt, so a double click saves once
 
@@ -47,7 +48,7 @@ export function PermissionEntryDialog({ onClose }: { onClose(): void }) {
   const changed = (patch: Partial<typeof form>) => { setForm(f => ({ ...f, ...patch })); setPreview(null); setError(null); };
 
   const check = useMutation({
-    mutationFn: () => adminPost<{ plan: { minutes: number }; charge?: { text: string } | null }>('/leave/permissions/preview', body()),
+    mutationFn: () => adminPost<{ plan: { minutes: number }; charge?: { text: string; usedMinutes: number; thisMinutes: number; freeMinutes: number } | null }>('/leave/permissions/preview', body()),
     onSuccess: r => { setPreview(r); setError(null); },
     onError: e => { setPreview(null); setError(errorText(e)); },
   });
@@ -114,7 +115,7 @@ export function PermissionEntryDialog({ onClose }: { onClose(): void }) {
             <Textarea id="pentry-reason" rows={2} maxLength={500} value={form.reason} onChange={e => { setForm(f => ({ ...f, reason: e.target.value })); setError(null); }} />
           </div>
 
-          {preview && <Alert><AlertDescription><strong>{minutesText(preview.plan.minutes)}</strong>, within the employee&apos;s working hours. Nothing is saved until you press Enter permission.{preview.charge && <> <strong>Over the month&apos;s free time: if approved, {preview.charge.text}.</strong></>}</AlertDescription></Alert>}
+          {preview && <Alert><AlertDescription><strong>{minutesText(preview.plan.minutes)}</strong>, within the employee&apos;s working hours. Nothing is saved until you press Enter permission.{preview.charge && <> <strong>Over the month&apos;s free time: if approved, {preview.charge.text}.</strong><br />Free permission time: {lengthText(preview.charge.freeMinutes)} a month. Used so far: {lengthText(preview.charge.usedMinutes)}. With this request: {lengthText(preview.charge.usedMinutes + preview.charge.thisMinutes)}.</>}</AlertDescription></Alert>}
           {error && <Alert variant="destructive"><AlertDescription className="whitespace-pre-line">{error}</AlertDescription></Alert>}
         </div>
         {!ready && <p className="text-sm text-muted-foreground" data-testid="check-hint">To check the times, choose {missingForPermission({ employee: employee !== null, date: form.date !== '', start: form.startTime !== '', end: form.endTime !== '' })}.</p>}

@@ -137,7 +137,7 @@ export interface Skipped { employeeCode: string; employeeName: string; reason: s
 
 export interface DraftLine {
   id: number; employeeId: number; employeeCode: string; employeeName: string; branch: string | null;
-  monthlyGross: number; daysPayable: number; workingDays: number; leaveLopDays: number; lateCount: number; lateLopDays: number; lopDays: number;
+  monthlyGross: number; daysPayable: number; workingDays: number; leaveLopDays: number; permissionLopDays?: number; lateCount: number; lateLopDays: number; lopDays: number;
   pfApplicable: boolean; esiApplicable: boolean; pwd: boolean; esiContinue: boolean; otherDeductions: number;
   /** Working days with no check-in and no leave (and when), and the wages PF and ESI were worked on. */
   absentDays: number; absentDates: string[]; statWages: number;
@@ -253,7 +253,7 @@ async function absentDaysByEmployee(q: Queryable, from: string, to: string): Pro
 export type GenerateResult = { ok: true; draftId: number } | { ok: false; error: string };
 
 interface ComputedLine {
-  fact: EmployeeFact; inputs: LineInputs; amounts: LineAmounts; leaveLop: number; lateCount: number; lateLop: number; absentDays: number; absentDates: string[]; warnings: string[];
+  fact: EmployeeFact; inputs: LineInputs; amounts: LineAmounts; leaveLop: number; permissionLop: number; lateCount: number; lateLop: number; absentDays: number; absentDates: string[]; warnings: string[];
 }
 interface Computed { settings: CalcSettings; log: ChainStep[]; skipped: Skipped[]; lines: ComputedLine[] }
 
@@ -317,6 +317,17 @@ async function computeSheet(q: Queryable, month: number, year: number, settingsO
   const lopBy = new Map(lop.rows.map(r => [r.employee_id, r.d]));
   add('Add up unpaid leave', `${[...lopBy.values()].filter(v => v > 0).length} people have approved unpaid leave (${round2([...lopBy.values()].reduce((s, v) => s + v, 0))} days in all). Only approved leave counts; a day with no check-in is never deducted.`);
 
+  // Permissions that went over the month's free time and were not covered by paid leave. Read only if migration 29 has been run.
+  const hasCharge = (await q.query(`select 1 from information_schema.columns where table_schema = 'public' and table_name = 'permission_requests' and column_name = 'charge_lop_days'`)).rows.length > 0;
+  const permLop = hasCharge
+    ? await q.query<{ employee_id: number; d: number }>(
+        `select employee_id, sum(charge_lop_days)::float8 as d from permission_requests
+          where status = 'APPROVED' and charged_at is not null and permission_date between $1::date and $2::date group by employee_id`, [from, to])
+    : { rows: [] as { employee_id: number; d: number }[] };
+  const permLopBy = new Map(permLop.rows.map(r => [r.employee_id, r.d]));
+  const permPeople = [...permLopBy.values()].filter(v => v > 0).length;
+  if (permPeople > 0) add('Add up permissions over the free time', `${permPeople} people have approved permissions over the month's free time that paid leave did not cover (${round2([...permLopBy.values()].reduce((s, v) => s + v, 0))} days in all).`);
+
   const absentRows = await absentDaysByEmployee(q, from, to);
   const absentOf = (fact: EmployeeFact): { days: number; dates: string[] } => {
     const inside = (absentRows.get(fact.id) ?? []).filter(x => (!fact.joining_date || x.date >= fact.joining_date.slice(0, 10)) && (!fact.last_working_day || x.date <= fact.last_working_day));
@@ -345,22 +356,24 @@ async function computeSheet(q: Queryable, month: number, year: number, settingsO
     const workingDays = confirmed ?? working.get(fact.id) ?? fallback;
     const absent = absentOf(fact);
     const leaveLop = round2(lopBy.get(fact.id) ?? 0);
+    const permissionLop = round2(permLopBy.get(fact.id) ?? 0);
     const lateCount = latesBy.get(fact.id) ?? 0;
     const lateLop = lateLopDays(lateCount, settings);
     const inputs: LineInputs = {
-      monthlyGross: fact.monthly_gross, daysPayable, workingDays, lopDays: round2(leaveLop + lateLop + absent.days),
+      monthlyGross: fact.monthly_gross, daysPayable, workingDays, lopDays: round2(leaveLop + permissionLop + lateLop + absent.days),
       pfApplicable: fact.pf_applicable, esiApplicable: fact.esi_applicable, pwd: fact.pwd, esiContinue: fact.esi_continue, otherDeductions: 0,
     };
     const amounts = calculateLine(inputs, settings);
     const warnings = [...amounts.warnings];
     if (!working.has(fact.id)) warnings.push('No campus or attendance set-up: working days are an assumption');
     if (absent.days > 0) warnings.push(`${absent.days} absent day${absent.days === 1 ? '' : 's'} counted as LOP`);
+    if (permissionLop > 0) warnings.push(`${permissionLop} day${permissionLop === 1 ? '' : 's'} of LOP for permissions over the free time`);
     if (daysPayable !== settings.standardDays) {
       const joined = (fact.joining_date ?? '').slice(0, 7) === from.slice(0, 7);
       const left = (fact.last_working_day ?? '').slice(0, 7) === from.slice(0, 7);
       warnings.push(`${joined && left ? 'Joined and left' : left ? 'Left' : 'Joined'} this month: ${daysPayable} days payable`);
     }
-    return { fact, inputs, amounts, leaveLop, lateCount, lateLop, absentDays: absent.days, absentDates: absent.dates, warnings };
+    return { fact, inputs, amounts, leaveLop, permissionLop, lateCount, lateLop, absentDays: absent.days, absentDates: absent.dates, warnings };
   });
   const totals = round2(lines.reduce((s, l) => s + l.amounts.net, 0));
   add('Work out pay, PF, ESI, PT and net', `${lines.length} people worked out. Total net pay ${totals.toFixed(2)}.`);
@@ -386,6 +399,10 @@ async function insertLine(q: Queryable, draftId: number, l: ComputedLine): Promi
       l.inputs.pwd ?? false, l.inputs.esiContinue ?? false, l.absentDays, l.absentDates, l.amounts.statWages,
     ],
   );
+  // A separate step, so a database without migration 29 still saves every sheet. Nobody has permission LOP before it.
+  if (l.permissionLop > 0) {
+    await q.query('update payroll_draft_lines set permission_lop_days = $3 where draft_id = $1 and employee_id = $2', [draftId, l.fact.id, l.permissionLop]);
+  }
 }
 
 /** A new draft replaces the month's open draft; a finalised month is refused. */
@@ -473,7 +490,7 @@ export async function addBackLine(pool: PoolLike, input: { draftId: number; empl
 }
 
 const LINE_SELECT = `id, employee_id, employee_code, employee_name, branch, monthly_gross::float8 as monthly_gross, days_payable::float8 as days_payable,
-  working_days, leave_lop_days::float8 as leave_lop_days, late_count, late_lop_days::float8 as late_lop_days, lop_days::float8 as lop_days,
+  working_days, leave_lop_days::float8 as leave_lop_days, coalesce(to_jsonb(payroll_draft_lines)->>'permission_lop_days', '0')::float8 as permission_lop_days, late_count, late_lop_days::float8 as late_lop_days, lop_days::float8 as lop_days,
   pf_applicable, esi_applicable, pwd, esi_continue, absent_days::float8 as absent_days, absent_dates, stat_wages::float8 as stat_wages, other_deductions::float8 as other_deductions, basic::float8 as basic, da::float8 as da, hra::float8 as hra,
   other_earnings::float8 as other_earnings, gross::float8 as gross, pf_employee::float8 as pf_employee, pf_employer::float8 as pf_employer,
   esi_employee::float8 as esi_employee, esi_employer::float8 as esi_employer, pt::float8 as pt, lop::float8 as lop, net::float8 as net,
@@ -481,7 +498,7 @@ const LINE_SELECT = `id, employee_id, employee_code, employee_name, branch, mont
 
 type LineRow = {
   id: number; employee_id: number; employee_code: string; employee_name: string; branch: string | null; monthly_gross: number; days_payable: number;
-  working_days: number; leave_lop_days: number; late_count: number; late_lop_days: number; lop_days: number; pf_applicable: boolean; esi_applicable: boolean;
+  working_days: number; leave_lop_days: number; permission_lop_days: number; late_count: number; late_lop_days: number; lop_days: number; pf_applicable: boolean; esi_applicable: boolean;
   pwd: boolean; esi_continue: boolean; absent_days: number; absent_dates: string[]; stat_wages: number;
   other_deductions: number; basic: number; da: number; hra: number; other_earnings: number; gross: number; pf_employee: number; pf_employer: number;
   esi_employee: number; esi_employer: number; pt: number; lop: number; net: number; edited_fields: string[]; warnings: string[];
@@ -489,7 +506,7 @@ type LineRow = {
 
 const toLine = (r: LineRow): DraftLine => ({
   id: r.id, employeeId: r.employee_id, employeeCode: r.employee_code, employeeName: r.employee_name, branch: r.branch,
-  monthlyGross: r.monthly_gross, daysPayable: r.days_payable, workingDays: r.working_days, leaveLopDays: r.leave_lop_days, lateCount: r.late_count,
+  monthlyGross: r.monthly_gross, daysPayable: r.days_payable, workingDays: r.working_days, leaveLopDays: r.leave_lop_days, permissionLopDays: r.permission_lop_days, lateCount: r.late_count,
   lateLopDays: r.late_lop_days, lopDays: r.lop_days, pfApplicable: r.pf_applicable, esiApplicable: r.esi_applicable, pwd: r.pwd, esiContinue: r.esi_continue,
   absentDays: r.absent_days, absentDates: r.absent_dates, statWages: r.stat_wages, otherDeductions: r.other_deductions,
   basic: r.basic, da: r.da, hra: r.hra, otherEarnings: r.other_earnings, gross: r.gross, pfEmployee: r.pf_employee, pfEmployer: r.pf_employer,

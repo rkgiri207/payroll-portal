@@ -106,7 +106,7 @@ function stubFetch(status: number, body: unknown, seen: { url?: string; init?: R
 
 test('requests go to the permission endpoints with no cookies and no referrer', async () => {
   const seen = stubFetch(200, { ok: true, minutes: 60 });
-  assert.deepEqual(await previewDraft(TOKEN, complete), { kind: 'ok', minutes: 60 });
+  assert.deepEqual(await previewDraft(TOKEN, complete), { kind: 'ok', minutes: 60, charge: null });
   assert.equal(seen.url, `/api/permission-form/${TOKEN}/preview`);
   assert.equal(seen.init?.credentials, 'omit');
   assert.equal(seen.init?.referrerPolicy, 'no-referrer');
@@ -141,4 +141,22 @@ test('loading turns the server clock into a countdown on this device', async () 
     assert.ok(Math.abs(Math.ceil((out.info.expiresAt - Date.now()) / 60_000) - 30) <= 1);
   }
   globalThis.fetch = realFetch;
+});
+
+test('a request over the free time warns first: paid leave if there is a balance, loss of pay if not', async () => {
+  const { chargeNotice } = await import('./copy');
+  const base = { usedMinutes: 60, thisMinutes: 60, freeMinutes: 90 };
+  const paid = chargeNotice({ ...base, text: '', days: 0.5, paidDays: 0.5, lopDays: 0, leaveTypeName: 'Earned Leave', balance: 4.5 });
+  assert.equal(paid.tone, 'warn');
+  assert.match(paid.body, /free permission time this month is 1 hour 30 minutes/);
+  assert.match(paid.body, /takes you to 2 hours/);
+  assert.match(paid.body, /taken from your Earned Leave \(4\.5 days available\)/);
+  assert.match(paid.body, /Director must approve/);
+  const lop = chargeNotice({ ...base, text: '', days: 0.5, paidDays: 0, lopDays: 0.5, leaveTypeName: null, balance: null });
+  assert.equal(lop.tone, 'bad');
+  assert.match(lop.title, /loss of pay/);
+  assert.match(lop.body, /0\.5 days of pay will be deducted/);
+  assert.match(lop.body, /shorten the request/);
+  const mixed = chargeNotice({ ...base, text: '', days: 0.5, paidDays: 0.3, lopDays: 0.2, leaveTypeName: 'Earned Leave', balance: 0.3 });
+  assert.match(mixed.body, /0\.3 days will be taken from your Earned Leave, and 0\.2 days of pay will be deducted/);
 });

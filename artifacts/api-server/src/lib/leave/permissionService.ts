@@ -12,6 +12,7 @@ import { loadEmployeeFacts } from './leaveLoader';
 import { cleanReason } from './leaveEvaluate';
 import { evaluatePermission, type PermissionContext, type PermissionErrorCode, type PermissionPlan } from './permissionEvaluate';
 import { findPermissionByKey, insertPermission, lockPermission, type PermissionRecord } from './permissionStore';
+import { minutesBetween, planCharge, postCharge, reverseCharge } from './permissionCharge';
 
 /**
  * Submitting a permission, and the Director's decision on it. The rules are in permissionEvaluate
@@ -79,7 +80,7 @@ export async function loadPermissionContext(q: Queryable, employeeId: number, da
       inAcademicYear: yearId !== null, assignments, shiftsByCampus, holidays, reportsDuringVacations: employee.reportsDuringVacations,
       onLeave: (leave.rows[0]?.n ?? 0) > 0,
       existing: existing.rows.map(r => ({ startMinutes: timeToMinutes(r.start_time), endMinutes: timeToMinutes(r.end_time) })),
-      monthCount: month.rows[0]?.n ?? 0, maxMinutes: settings.permissionMaxMinutes, maxPerMonth: settings.permissionMaxPerMonth,
+      monthCount: month.rows[0]?.n ?? 0, maxMinutes: settings.permissionMaxMinutes, maxPerMonth: settings.permissionCountLimitOn ? settings.permissionMaxPerMonth : null,
     },
   };
 }
@@ -146,6 +147,11 @@ export async function approvePermission(pool: PoolLike, input: { requestId: stri
     if (r.status !== 'PENDING') return { status: 'ALREADY', request: r };
     await q.query(`update permission_requests set status = 'APPROVED', decided_via = $2, decided_by_user_id = $3, decided_at = now() where id = $1`, [r.id, input.via, input.userId]);
     await recheckCheckIn(q, r.employeeId, r.date, r.id);
+    // Over the month's free time: half a day (or the set cost) comes off paid leave first, the rest is loss of pay.
+    const plan = await planCharge(q, await loadSettings(q), {
+      employeeId: r.employeeId, date: r.date, thisMinutes: minutesBetween(r.startTime, r.endTime), statuses: ['APPROVED'], excludeId: r.id,
+    });
+    if (plan) await postCharge(q, r, plan, input.userId);
     return { status: 'DONE', request: (await lockPermission(q, r.id))! };
   });
 }
@@ -181,7 +187,10 @@ export async function cancelPermission(pool: PoolLike, input: { requestId: strin
     if (r.status === 'APPROVED' && reason === '') return refused('INVALID_INPUT', 'Please give a reason for cancelling an approved permission.');
     await q.query(`update permission_requests set status = 'CANCELLED', cancelled_at = now(), cancelled_by = $2, cancel_reason = $3 where id = $1`,
       [r.id, input.canceller.by, reason === '' ? null : reason]);
-    if (r.status === 'APPROVED') await recheckCheckIn(q, r.employeeId, r.date, r.id);
+    if (r.status === 'APPROVED') {
+      await recheckCheckIn(q, r.employeeId, r.date, r.id);
+      await reverseCharge(q, r, null);
+    }
     return { status: 'DONE', request: (await lockPermission(q, r.id))! };
   });
 }

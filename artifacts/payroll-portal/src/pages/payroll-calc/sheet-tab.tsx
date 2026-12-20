@@ -76,7 +76,7 @@ export function SheetTable({ view, canEdit, onEdit, selectable = false, selected
               <TableCell className="text-center tabular-nums">{daysText(l.daysPayable)}</TableCell>
               <TableCell className="text-center tabular-nums">{l.workingDays}</TableCell>
               <TableCell className="text-center tabular-nums" title={l.absentDates.map(shortDate).join(', ')}>{l.absentDays > 0 ? daysText(l.absentDays) : '—'}</TableCell>
-              <TableCell className="text-center tabular-nums" title={`Absent ${daysText(l.absentDays)} + unpaid leave ${daysText(l.leaveLopDays)} + lates ${daysText(l.lateLopDays)} (${l.lateCount} lates)`}>{daysText(l.lopDays)}</TableCell>
+              <TableCell className="text-center tabular-nums" title={`Absent ${daysText(l.absentDays)} + unpaid leave ${daysText(l.leaveLopDays)}${l.permissionLopDays ? ` + permissions ${daysText(l.permissionLopDays)}` : ''} + lates ${daysText(l.lateLopDays)} (${l.lateCount} lates)`}>{daysText(l.lopDays)}</TableCell>
               <TableCell className="text-right tabular-nums">{rupees(l.lop)}</TableCell>
               <TableCell className="text-right tabular-nums">{rupees(l.pfEmployee)}</TableCell>
               <TableCell className="text-right tabular-nums">{rupees(l.pfEmployer)}</TableCell>

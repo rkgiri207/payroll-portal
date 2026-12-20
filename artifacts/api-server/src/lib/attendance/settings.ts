@@ -13,6 +13,14 @@ export interface AttendanceSettings {
   permissionMaxMinutes: number;
   /** Most permissions per employee per calendar month, or null for no limit. */
   permissionMaxPerMonth: number | null;
+  /** The count limit above only applies while this is on. Off keeps the number saved but does not use it. */
+  permissionCountLimitOn: boolean;
+  /** Free permission time per employee per calendar month, in minutes, or null for no such rule. */
+  permissionFreeMinutesPerMonth: number | null;
+  /** What a permission that goes over the free time costs, in days (0.5 or 1). */
+  permissionOverCostDays: number;
+  /** Take that cost from paid leave first, and only what is not covered becomes loss of pay. */
+  permissionOverPaidFirst: boolean;
   maxFailedAttempts: number;
   missingOutAfterMinutes: number;
   selfieRetentionDays: number;
@@ -40,6 +48,10 @@ export const SETTING_DEFAULTS: AttendanceSettings = {
   formTokenTtlMinutes: 30,
   permissionMaxMinutes: 120,
   permissionMaxPerMonth: null,
+  permissionCountLimitOn: false,
+  permissionFreeMinutesPerMonth: null,
+  permissionOverCostDays: 0.5,
+  permissionOverPaidFirst: true,
   maxFailedAttempts: 3,
   missingOutAfterMinutes: 60,
   selfieRetentionDays: 90,
@@ -142,6 +154,13 @@ export const SETTING_RULES: Record<string, Rule> = {
     validate: v => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 31),
     description: 'a whole number from 1 to 31, or empty for no limit',
   },
+  permission_count_limit_on: { validate: v => typeof v === 'boolean', description: 'on or off' },
+  permission_free_minutes_per_month: {
+    validate: v => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 5 && v <= 1200 && v % 5 === 0),
+    description: 'minutes in steps of 5 (up to 20 hours), or empty for no free-time rule',
+  },
+  permission_over_cost_days: { validate: v => v === 0.5 || v === 1, description: 'half a day (0.5) or one day (1)' },
+  permission_over_paid_first: { validate: v => typeof v === 'boolean', description: 'on or off' },
   template_leave_request: templateName,
   template_permission_request: templateName,
   template_leave_decision: templateName,
@@ -177,6 +196,11 @@ export function parseSettings(rows: { key: string; value: unknown }[]): Attendan
     formTokenTtlMinutes: pick('form_token_ttl_minutes', d.formTokenTtlMinutes),
     permissionMaxMinutes: pick<number>('permission_max_minutes', d.permissionMaxMinutes),
     permissionMaxPerMonth: pick<number | null>('permission_max_per_month', d.permissionMaxPerMonth),
+    // Before the switch existed, a saved number meant the limit was on.
+    permissionCountLimitOn: pick<boolean>('permission_count_limit_on', pick<number | null>('permission_max_per_month', d.permissionMaxPerMonth) !== null),
+    permissionFreeMinutesPerMonth: pick<number | null>('permission_free_minutes_per_month', d.permissionFreeMinutesPerMonth),
+    permissionOverCostDays: pick<number>('permission_over_cost_days', d.permissionOverCostDays),
+    permissionOverPaidFirst: pick<boolean>('permission_over_paid_first', d.permissionOverPaidFirst),
     maxFailedAttempts: pick('max_failed_attempts', d.maxFailedAttempts),
     missingOutAfterMinutes: pick('missing_out_after_minutes', d.missingOutAfterMinutes),
     selfieRetentionDays: pick('selfie_retention_days', d.selfieRetentionDays),

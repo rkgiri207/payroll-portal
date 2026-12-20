@@ -13,6 +13,7 @@ import { DecisionDialog, EntryDialog, convertLabel, RecalculateDialog, type Deci
 import { ChangeTypeDialog } from './change-type-dialog';
 import { useLeaveRequests, type LeaveRequest, type LeaveStatus } from './leave-requests-api';
 import { canCancel, decisionLine, isAutoRejected, requestCost, requestDates, STATUS_SHORT, waitingDays } from './request-helpers';
+import { PermissionEntryDialog } from './permission-entry-dialog';
 import { PermissionRequestsPanel } from './permission-requests-panel';
 import { AccessMessage } from './setup';
 import { errorText, useMe } from './use-attendance';
@@ -127,6 +128,7 @@ export default function LeaveRequestsPage() {
   const [yearId, setYearId] = useState<number | null | 'init'>('init');
   const [acting, setActing] = useState<{ request: LeaveRequest; mode: CardAction } | null>(null);
   const [entering, setEntering] = useState(false);
+  const [enteringPermission, setEnteringPermission] = useState(false);
   const [kind, setKind] = useState<'LEAVE' | 'PERMISSION'>('LEAVE');
 
   useEffect(() => {
@@ -147,7 +149,9 @@ export default function LeaveRequestsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <PageHeader title="Leave and permission requests" subtitle="Only the Director approves or rejects. Requests also reach the Director on WhatsApp." trail={[{ label: 'Leave' }, { label: 'Leave and permission requests' }]} />
-        {kind === 'LEAVE' && <Button variant="outline" onClick={() => setEntering(true)}><Plus className="mr-2 h-4 w-4" />Enter leave for an employee</Button>}
+        {kind === 'LEAVE'
+          ? <Button variant="outline" onClick={() => setEntering(true)}><Plus className="mr-2 h-4 w-4" />Enter leave for an employee</Button>
+          : <Button variant="outline" onClick={() => setEnteringPermission(true)}><Plus className="mr-2 h-4 w-4" />Enter permission for an employee</Button>}
       </div>
 
       <Tabs value={kind} onValueChange={v => setKind(v as 'LEAVE' | 'PERMISSION')}>
@@ -190,6 +194,7 @@ export default function LeaveRequestsPage() {
       {acting && acting.mode !== 'recalculate' && acting.mode !== 'change-type' && <DecisionDialog key={`${acting.request.id}:${acting.mode}`} request={acting.request} mode={acting.mode} onClose={() => setActing(null)} />}
       {entering && <EntryDialog isDirector={isDirector} onClose={() => setEntering(false)} />}
       </>)}
+      {enteringPermission && <PermissionEntryDialog onClose={() => setEnteringPermission(false)} />}
     </div>
   );
 }

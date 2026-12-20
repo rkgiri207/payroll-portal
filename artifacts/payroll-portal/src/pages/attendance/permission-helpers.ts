@@ -14,11 +14,19 @@ export function minutesOf(r: Pick<PermissionRequest, 'startTime' | 'endTime'>): 
   return eh * 60 + em - (sh * 60 + sm);
 }
 
+/** "20 minutes", "1 hour", "1 hour 30 minutes". */
+export const lengthText = (m: number): string =>
+  m < 60 ? `${m} minute${m === 1 ? '' : 's'}` : `${Math.floor(m / 60)} hour${Math.floor(m / 60) === 1 ? '' : 's'}${m % 60 ? ` ${m % 60} minutes` : ''}`;
+
 /** "08 Sep 2026, 10:00 AM to 11:00 AM (1 hour)". */
 export function permissionWhen(r: Pick<PermissionRequest, 'date' | 'startTime' | 'endTime'>): string {
-  const m = minutesOf(r);
-  const length = m < 60 ? `${m} minute${m === 1 ? '' : 's'}` : `${Math.floor(m / 60)} hour${Math.floor(m / 60) === 1 ? '' : 's'}${m % 60 ? ` ${m % 60} minutes` : ''}`;
-  return `${formatDay(r.date)}, ${clockText(r.startTime)} to ${clockText(r.endTime)} (${length})`;
+  return `${formatDay(r.date)}, ${clockText(r.startTime)} to ${clockText(r.endTime)} (${lengthText(minutesOf(r))})`;
+}
+
+/** "Used 1 hour of 1 hour 30 minutes. With this request: 2 hours." */
+export function freeTimeLine(c: { usedMinutes: number | null; thisMinutes: number | null; freeMinutes: number | null }): string | null {
+  if (c.usedMinutes === null || c.thisMinutes === null || c.freeMinutes === null) return null;
+  return `Used this month: ${lengthText(c.usedMinutes)} of ${lengthText(c.freeMinutes)} free. With this request: ${lengthText(c.usedMinutes + c.thisMinutes)}.`;
 }
 
 /** Who decided it and how, for the history line. */

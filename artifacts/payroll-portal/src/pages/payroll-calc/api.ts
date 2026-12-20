@@ -44,7 +44,7 @@ export interface Skipped { employeeCode: string; employeeName: string; reason: s
 
 export interface DraftLine {
   id: number; employeeId: number; employeeCode: string; employeeName: string; branch: string | null;
-  monthlyGross: number; daysPayable: number; workingDays: number; leaveLopDays: number; lateCount: number; lateLopDays: number; lopDays: number;
+  monthlyGross: number; daysPayable: number; workingDays: number; leaveLopDays: number; permissionLopDays?: number; lateCount: number; lateLopDays: number; lopDays: number;
   pfApplicable: boolean; esiApplicable: boolean; pwd: boolean; esiContinue: boolean; otherDeductions: number;
   /** Working days with no check-in and no leave, which dates, and the wages PF and ESI were worked on. */
   absentDays: number; absentDates: string[]; statWages: number;

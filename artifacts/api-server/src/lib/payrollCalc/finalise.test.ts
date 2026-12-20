@@ -87,7 +87,7 @@ test('the Excel file has the workbook layout on sheet one and the extras on late
   const final = XLSX.read(buildDraftWorkbook(view([line()], 'FINALISED'), new Map()), { type: 'buffer' });
   assert.ok(XLSX.utils.sheet_to_json<unknown[]>(final.Sheets['Summary']!, { header: 1 }).flat().includes('Finalised'));
   const detail = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets['LOP details']!, { header: 1 });
-  assert.deepEqual([detail[1]![2], detail[1]![3], detail[1]![4], detail[1]![5]], [1, 4, 0.5, 1.5], 'why the LOP days are what they are');
+  assert.deepEqual([detail[1]![2], detail[1]![3], detail[1]![4], detail[1]![5], detail[1]![6]], [1, 0, 4, 0.5, 1.5], 'why the LOP days are what they are');
   assert.equal(fileNameFor(10, 2026), 'Payroll_October_2026.xlsx');
 });
 

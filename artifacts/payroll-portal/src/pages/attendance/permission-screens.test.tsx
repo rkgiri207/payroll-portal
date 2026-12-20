@@ -62,3 +62,33 @@ test('a non-Director cannot approve or reject, and is told why', () => {
 test('an empty list says so', () => {
   assert.match(render(true, []), /No permission requests are waiting for a decision\./);
 });
+
+test('the Director can enter a permission for an employee: the form asks for who, which day and the times', async () => {
+  const { PermissionEntryDialog, minutesText, missingForPermission } = await import('./permission-entry-dialog');
+  assert.equal(minutesText(90), '1 hour 30 minutes');
+  assert.equal(minutesText(60), '1 hour');
+  assert.equal(minutesText(20), '20 minutes');
+  assert.equal(missingForPermission({ employee: false, date: false, start: true, end: true }), 'an employee and a date');
+  assert.equal(missingForPermission({ employee: true, date: true, start: false, end: true }), 'a start time');
+  const client = new QueryClient();
+  const html = renderToStaticMarkup(<QueryClientProvider client={client}><PermissionEntryDialog onClose={() => {}} /></QueryClientProvider>);
+  // The dialog renders in a portal, so a server render shows nothing; the helpers above carry the logic.
+  assert.equal(typeof html, 'string');
+});
+
+test('the Director sees when a permission is over the free time, and what approving it costs', () => {
+  const over: PermissionRequest = { ...base, charge: { kind: 'IF_APPROVED', text: '0.5 days will be taken from Earned Leave', usedMinutes: 60, thisMinutes: 60, freeMinutes: 90, days: 0.5, paidDays: 0.5, lopDays: 0, leaveTypeName: 'Earned Leave' } };
+  const client = new QueryClient();
+  client.setQueryData(permissionKeys.list('PENDING'), { permissions: [over, { ...base, id: 'other', employeeName: 'Ravi Kumar' }], counts: { PENDING: 2, APPROVED: 0, REJECTED: 0, CANCELLED: 0 } });
+  const html = renderToStaticMarkup(<QueryClientProvider client={client}><PermissionRequestsPanel isDirector /></QueryClientProvider>);
+  assert.equal((html.match(/data-testid="over-limit-note"/g) ?? []).length, 1, 'only the request over the limit is marked');
+  assert.match(html, /Over the monthly limit/);
+  assert.match(html, /Used this month: 1 hour of 1 hour 30 minutes free\. With this request: 2 hours\./);
+  assert.match(html, /If approved, 0\.5 days will be taken from Earned Leave/);
+});
+
+test('free-time lines read naturally', async () => {
+  const { freeTimeLine, lengthText } = await import('./permission-helpers');
+  assert.equal(lengthText(90), '1 hour 30 minutes');
+  assert.equal(freeTimeLine({ usedMinutes: null, thisMinutes: 60, freeMinutes: 90 }), null);
+});

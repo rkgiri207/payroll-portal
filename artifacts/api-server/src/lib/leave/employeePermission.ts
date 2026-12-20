@@ -5,6 +5,7 @@ import type { InboundMessage } from '../attendance/inbound';
 import { loadSettings } from '../attendance/settings';
 import { istParts } from '../attendance/time';
 import { cancelPermission, previewPermission, submitPermission } from './permissionService';
+import { chargeText, previewCharge, usedMinutesInMonth } from './permissionCharge';
 import { createFormToken, lookupFormToken, markFormTokenUsed, type FormToken } from './formTokens';
 import type { HttpResult, Notifier } from './employeeLeave';
 import { permissionWhen } from './permissionNotifications';
@@ -76,7 +77,11 @@ export async function getPermissionFormInfo(deps: Deps, token: unknown): Promise
     body: {
       ok: true, name: who[0].employee_name, today, serverTime: now.toISOString(), expiresAt: t.record.expiresAt.toISOString(),
       year: year.rows[0] ? { label: year.rows[0].label } : null,
-      limits: { maxMinutes: settings.permissionMaxMinutes, maxPerMonth: settings.permissionMaxPerMonth, usedThisMonth: used.rows[0]?.n ?? 0 },
+      limits: {
+        maxMinutes: settings.permissionMaxMinutes, maxPerMonth: settings.permissionCountLimitOn ? settings.permissionMaxPerMonth : null, usedThisMonth: used.rows[0]?.n ?? 0,
+        freeMinutes: settings.permissionFreeMinutesPerMonth,
+        usedMinutes: settings.permissionFreeMinutesPerMonth === null ? 0 : await usedMinutesInMonth(deps.pool, t.record.employeeId, today, ['PENDING', 'APPROVED'], null),
+      },
       requests: rows.map(r => ({
         id: r.id, status: r.status, date: niceDay(r.permission_date), from: clockText(r.start_time), to: clockText(r.end_time),
         note: r.status === 'REJECTED' ? r.decision_note : null, canCancel: r.status === 'PENDING',
@@ -98,7 +103,14 @@ export async function previewPermissionForm(deps: Deps, token: unknown, body: Re
   if (!input) return invalid('Please choose a date, a start time and an end time.');
   const result = await previewPermission(deps.pool, { employeeId: t.record.employeeId, ...input, now: deps.now(), byAdmin: false });
   if (!result.ok) return { http: 200, body: { ok: false, state: 'REFUSED', code: result.code, message: result.message } };
-  return { http: 200, body: { ok: true, minutes: result.plan.minutes, startTime: result.plan.startTime, endTime: result.plan.endTime } };
+  const charge = await previewCharge(deps.pool, { employeeId: t.record.employeeId, date: input.date, startTime: result.plan.startTime, endTime: result.plan.endTime });
+  return {
+    http: 200,
+    body: {
+      ok: true, minutes: result.plan.minutes, startTime: result.plan.startTime, endTime: result.plan.endTime,
+      charge: charge ? { ...charge, text: chargeText(charge) } : null,
+    },
+  };
 }
 
 /** Send the request. The link is used up only when the request is accepted. */

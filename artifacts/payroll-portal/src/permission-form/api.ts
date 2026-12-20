@@ -12,15 +12,21 @@ export interface MyPermission {
 export interface PermissionInfo {
   name: string; today: string; /** Expiry as a time on THIS device's clock. */ expiresAt: number;
   year: { label: string } | null;
-  limits: { maxMinutes: number | null; maxPerMonth: number | null; usedThisMonth: number };
+  limits: { maxMinutes: number | null; maxPerMonth: number | null; usedThisMonth: number; freeMinutes?: number | null; usedMinutes?: number };
   requests: MyPermission[];
 }
 export type LoadOutcome = { kind: 'open'; info: PermissionInfo } | { kind: 'closed'; state: ClosedState } | { kind: 'error' };
 
 export interface Draft { date: string; startTime: string; endTime: string; reason: string }
 
+/** Set when the request goes over the month's free permission time. */
+export interface Charge {
+  text: string; days: number; paidDays: number; lopDays: number; leaveTypeName: string | null; balance: number | null;
+  usedMinutes: number; thisMinutes: number; freeMinutes: number;
+}
+
 export type PreviewOutcome =
-  | { kind: 'ok'; minutes: number }
+  | { kind: 'ok'; minutes: number; charge?: Charge | null }
   | { kind: 'refused'; message: string }
   | { kind: 'closed'; state: ClosedState }
   | { kind: 'error' };
@@ -56,7 +62,7 @@ export async function previewDraft(token: string, draft: Draft): Promise<Preview
   const reply = await call(url(token, '/preview'), post(body(draft)), 15_000);
   if (!reply) return { kind: 'error' };
   const b = reply.body;
-  if (b?.ok === true && typeof b.minutes === 'number') return { kind: 'ok', minutes: b.minutes };
+  if (b?.ok === true && typeof b.minutes === 'number') return { kind: 'ok', minutes: b.minutes, charge: (b.charge as Charge | null | undefined) ?? null };
   if (b?.state === 'REFUSED' && typeof b.message === 'string') return { kind: 'refused', message: b.message };
   const closed = closedStateOf(reply);
   return closed ? { kind: 'closed', state: closed } : { kind: 'error' };

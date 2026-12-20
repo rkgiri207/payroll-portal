@@ -78,12 +78,12 @@ export function buildDraftWorkbook(view: DraftView, mobiles: Map<number, string 
   XLSX.utils.book_append_sheet(wb, sum, 'Summary');
 
   // 3. Why each person's LOP days are what they are.
-  const detail: (string | number)[][] = [['Employee ID', 'Employee Name', 'Unpaid leave days', 'Lates', 'Days lost for lates', 'LOP days used', 'Corrected by hand', 'Notes']];
+  const detail: (string | number)[][] = [['Employee ID', 'Employee Name', 'Unpaid leave days', 'Days lost for permissions over the free time', 'Lates', 'Days lost for lates', 'LOP days used', 'Corrected by hand', 'Notes']];
   for (const l of lines) {
-    detail.push([safeText(l.employeeCode), safeText(l.employeeName), l.leaveLopDays, l.lateCount, l.lateLopDays, l.lopDays, safeText(l.editedFields.join(', ')), safeText(l.warnings.join('. '))]);
+    detail.push([safeText(l.employeeCode), safeText(l.employeeName), l.leaveLopDays, l.permissionLopDays ?? 0, l.lateCount, l.lateLopDays, l.lopDays, safeText(l.editedFields.join(', ')), safeText(l.warnings.join('. '))]);
   }
   const det = XLSX.utils.aoa_to_sheet(detail);
-  det['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 16 }, { wch: 8 }, { wch: 18 }, { wch: 14 }, { wch: 24 }, { wch: 60 }];
+  det['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 16 }, { wch: 22 }, { wch: 8 }, { wch: 18 }, { wch: 14 }, { wch: 24 }, { wch: 60 }];
   XLSX.utils.book_append_sheet(wb, det, 'LOP details');
 
   // 4. Bonus, incentive, arrears and so on: paid on top of the net pay (the payslip says "added after net pay").

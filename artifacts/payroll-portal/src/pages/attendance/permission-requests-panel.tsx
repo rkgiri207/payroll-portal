@@ -13,7 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { adminPost } from './api';
 import type { LeaveStatus } from './leave-requests-api';
-import { permissionDecisionLine, permissionWhen } from './permission-helpers';
+import { freeTimeLine, permissionDecisionLine, permissionWhen } from './permission-helpers';
 import { permissionKeys, usePermissionRequests, type PermissionRequest } from './permission-requests-api';
 import { STATUS_SHORT, waitingDays } from './request-helpers';
 import { errorText, useRefresh } from './use-attendance';
@@ -48,7 +48,13 @@ function DecisionDialog({ request, mode, onClose }: { request: PermissionRequest
         </DialogHeader>
         <div className="space-y-3 text-sm">
           <p><span className="text-muted-foreground">Reason given:</span> {request.reason}</p>
-          {mode === 'approve' && <p className="text-muted-foreground">A permission uses no leave balance.</p>}
+          {mode === 'approve' && !request.charge && <p className="text-muted-foreground">A permission uses no leave balance.</p>}
+          {mode === 'approve' && request.charge && (
+            <Alert data-testid="over-limit-approve"><AlertDescription>
+              <strong>This permission is over the month's free time.</strong> {freeTimeLine(request.charge)}<br />
+              If you approve it, <strong>{request.charge.text}</strong>.
+            </AlertDescription></Alert>
+          )}
           {mode !== 'approve' && (
             <div className="space-y-1.5">
               <Label htmlFor="perm-reason">{mode === 'reject' ? 'Reason (the employee will see this)' : reasonRequired ? 'Reason for cancelling' : 'Reason (optional)'}</Label>
@@ -60,7 +66,7 @@ function DecisionDialog({ request, mode, onClose }: { request: PermissionRequest
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Back</Button>
           <Button variant={mode === 'approve' ? 'default' : 'destructive'} disabled={run.isPending || (reasonRequired && reason.trim() === '')} onClick={() => { setError(null); run.mutate(); }}>
-            {run.isPending ? 'Saving…' : mode === 'approve' ? 'Approve' : mode === 'reject' ? 'Do not approve' : 'Cancel the permission'}
+            {run.isPending ? 'Saving…' : mode === 'approve' ? (request.charge ? `Approve and charge ${request.charge.days} day` : 'Approve') : mode === 'reject' ? 'Do not approve' : 'Cancel the permission'}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -83,6 +89,12 @@ export function PermissionCard({ r, isDirector, onAct }: { r: PermissionRequest;
         </div>
         <p className="text-sm"><span className="text-muted-foreground">Reason:</span> {r.reason}</p>
         {line && <p className="text-sm text-muted-foreground">{line}</p>}
+        {r.charge && (
+          <div className="rounded-md border border-amber-500/60 bg-amber-500/10 p-3 text-sm" data-testid="over-limit-note">
+            <Badge variant="outline" className="mb-1">{r.charge.kind === 'CHARGED' ? 'Over the free time' : 'Over the monthly limit'}</Badge>
+            <p>{r.charge.kind === 'CHARGED' ? r.charge.text : `${freeTimeLine(r.charge) ?? ''} If approved, ${r.charge.text}.`}</p>
+          </div>
+        )}
         {r.status === 'PENDING' && wait > 0 && <p className="flex items-center gap-1 text-xs text-muted-foreground"><Clock className="h-3 w-3" />Waiting {wait} day{wait === 1 ? '' : 's'}</p>}
         {(r.status === 'PENDING' || r.status === 'APPROVED') && (
           <div className="flex flex-wrap items-center gap-2 pt-1">

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cancelRequest, loadForm, previewDraft, sendDraft, type Draft, type PermissionInfo, type PreviewOutcome } from './api';
-import { canPreview, closedCopy, lengthText, limitsLine, minutesLeft, NETWORK_PROBLEM, NO_YEAR, STATUS_LABELS, type Message } from './copy';
+import { canPreview, chargeNotice, closedCopy, lengthText, limitsLine, minutesLeft, NETWORK_PROBLEM, NO_YEAR, STATUS_LABELS, type Message } from './copy';
 
 export type PreviewState = { kind: 'idle' } | { kind: 'checking' } | PreviewOutcome;
 
@@ -65,14 +65,18 @@ export function FormView(p: FormProps) {
         {preview.kind === 'ok' && (
           <div className="summary" aria-live="polite">
             <strong>{lengthText(preview.minutes)}</strong>
-            <p className="muted">No leave is used for a permission. The Director decides.</p>
+            {preview.charge ? <p className="muted">The Director decides.</p> : <p className="muted">No leave is used for a permission. The Director decides.</p>}
           </div>
         )}
+        {preview.kind === 'ok' && preview.charge && (() => {
+          const n = chargeNotice(preview.charge);
+          return <div className="problem" role="alert" data-testid="over-limit-warning"><strong>{n.title}</strong><p className="pre">{n.body}</p></div>;
+        })()}
         {preview.kind === 'refused' && <Problem message={preview.message} />}
         {preview.kind === 'error' && <Problem message={NETWORK_PROBLEM} />}
         <Problem message={p.problem} />
 
-        <button type="button" className="btn" disabled={!ready} onClick={p.onSend}>{p.sending ? 'Sending…' : 'Send to the Director'}</button>
+        <button type="button" className="btn" disabled={!ready} onClick={p.onSend}>{p.sending ? 'Sending…' : preview.kind === 'ok' && preview.charge ? `Send anyway (costs ${preview.charge.days} day)` : 'Send to the Director'}</button>
       </section>
 
       {info.requests.length > 0 && (

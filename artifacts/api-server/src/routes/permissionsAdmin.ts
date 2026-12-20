@@ -1,13 +1,14 @@
 import { Router, type Request, type Response } from 'express';
 import { pool } from '@workspace/db';
 import type { AttendanceRole } from '../lib/attendance/adminAccess';
-import { toId } from '../lib/attendance/adminValidation';
+import { isValidDate, toId } from '../lib/attendance/adminValidation';
 import { writeAudit } from '../lib/attendance/auditStore';
 import { asPoolLike } from '../lib/attendance/db';
-import { onPermissionDecided } from '../lib/leave/leaveEvents';
+import { chargeText, chargeViews, previewCharge } from '../lib/leave/permissionCharge';
+import { onPermissionDecided, onPermissionSubmitted } from '../lib/leave/leaveEvents';
 import { permissionWhen } from '../lib/leave/permissionNotifications';
 import {
-  approvePermission, cancelPermission, rejectPermission, type PermissionDecision,
+  approvePermission, cancelPermission, previewPermission, rejectPermission, submitPermission, type PermissionDecision,
 } from '../lib/leave/permissionService';
 import { countPermissionsByStatus, getPermissionItem, listPermissions, type PermissionStatus } from '../lib/leave/permissionStore';
 
@@ -37,6 +38,48 @@ const safely = async (req: Request, fn: () => Promise<void>): Promise<void> => {
   try { await fn(); } catch (error) { req.log.error({ err: error instanceof Error ? error.message : 'unknown' }, 'Permission WhatsApp notification failed'); }
 };
 
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** The employee, the day and the times, checked before anything else looks at them. */
+function readEntry(body: unknown): { ok: true; value: { employeeId: number; date: string; startTime: string; endTime: string } } | { ok: false; error: string } {
+  const b = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
+  const employeeId = toId(b.employeeId);
+  if (!employeeId) return { ok: false, error: 'Choose an employee' };
+  if (!isValidDate(b.date)) return { ok: false, error: 'Choose a valid date' };
+  if (typeof b.startTime !== 'string' || !TIME.test(b.startTime) || typeof b.endTime !== 'string' || !TIME.test(b.endTime)) return { ok: false, error: 'Choose a start time and an end time' };
+  return { ok: true, value: { employeeId, date: b.date, startTime: b.startTime, endTime: b.endTime } };
+}
+
+/** What a permission entered for an employee would be, without saving anything. A past date is allowed here. */
+router.post('/permissions/preview', handle(async (req, res) => {
+  const input = readEntry(req.body);
+  if (!input.ok) return bad(res, input.error);
+  const result = await previewPermission(db, { ...input.value, now: new Date(), byAdmin: true });
+  if (!result.ok) return bad(res, result.message, result.code === 'EMPLOYEE_NOT_FOUND' ? 404 : 400, { code: result.code });
+  const charge = await previewCharge(db, { employeeId: input.value.employeeId, date: input.value.date, startTime: result.plan.startTime, endTime: result.plan.endTime });
+  res.json({ plan: result.plan, charge: charge ? { ...charge, text: chargeText(charge) } : null });
+}));
+
+/** Enter a permission on an employee's behalf, for example for a time that has passed. It stays pending until the Director decides. */
+router.post('/permissions', handle(async (req, res) => {
+  const { userId } = actorOf(res);
+  const input = readEntry(req.body);
+  if (!input.ok) return bad(res, input.error);
+  const key = typeof req.body?.idempotencyKey === 'string' && req.body.idempotencyKey.length <= 100 ? `manual:${req.body.idempotencyKey}` : undefined;
+  const result = await submitPermission(db, {
+    ...input.value, reason: req.body?.reason, submittedVia: 'MANUAL', enteredByUserId: userId, idempotencyKey: key, now: new Date(),
+  });
+  if (result.status === 'REFUSED') return bad(res, result.message, result.code === 'EMPLOYEE_NOT_FOUND' ? 404 : 400, { code: result.code });
+  if (result.status === 'SUBMITTED') {
+    await writeAudit(db, {
+      actorType: 'USER', actorUserId: userId, action: 'PERMISSION_REQUEST_ENTERED', entityType: 'permission_request', entityId: result.request.id,
+      newValue: { employeeId: input.value.employeeId, date: input.value.date, from: input.value.startTime, to: input.value.endTime },
+    });
+    await safely(req, () => onPermissionSubmitted(db, result.request.id));
+  }
+  res.status(result.status === 'SUBMITTED' ? 201 : 200).json({ request: result.request, duplicate: result.status === 'DUPLICATE' });
+}));
+
 const STATUSES: PermissionStatus[] = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'];
 
 router.get('/permissions', handle(async (req, res) => {
@@ -44,7 +87,9 @@ router.get('/permissions', handle(async (req, res) => {
   const employeeId = req.query.employeeId ? toId(req.query.employeeId) : null;
   const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 300);
   const [permissions, counts] = await Promise.all([listPermissions(db, { status, employeeId, limit }), countPermissionsByStatus(db)]);
-  res.json({ permissions, counts });
+  // What each request costs when it is over the month's free time. Never lets a problem here hide the list.
+  const views = await chargeViews(db, permissions).catch(() => new Map());
+  res.json({ permissions: permissions.map(p => ({ ...p, charge: views.get(p.id) ?? null })), counts });
 }));
 
 async function finish(req: Request, res: Response, result: PermissionDecision, action: string, userId: number) {

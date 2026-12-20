@@ -55,7 +55,7 @@ export function MonthTab({ line, monthText, canEdit, isDirector, onChanged, onCl
         {field('m-gross', 'Monthly CTC (₹)', 'monthlyGross', 'Changing it here changes this month only, unless you choose otherwise below')}
         {field('m-days', 'Days payable', 'daysPayable', 'Out of the standard days')}
         {field('m-working', `Working days in ${monthText}`, 'workingDays', 'Confirmed for everyone when this payroll was generated. To change it, generate the month again. LOP per day = gross ÷ this')}
-        {field('m-lop', 'LOP days', 'lopDays', `Absent ${daysText(line.absentDays)} + unpaid leave ${daysText(line.leaveLopDays)} + lates ${daysText(line.lateLopDays)} (${line.lateCount} lates)`)}
+        {field('m-lop', 'LOP days', 'lopDays', `Absent ${daysText(line.absentDays)} + unpaid leave ${daysText(line.leaveLopDays)}${line.permissionLopDays ? ` + permissions ${daysText(line.permissionLopDays)}` : ''} + lates ${daysText(line.lateLopDays)} (${line.lateCount} lates)`)}
         {field('m-other', 'Other deductions (₹)', 'otherDeductions', 'Advance, recovery and so on')}
       </div>
       <div className="flex flex-wrap gap-6">

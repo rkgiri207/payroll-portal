@@ -115,7 +115,22 @@ export function PermissionEntryDialog({ onClose }: { onClose(): void }) {
             <Textarea id="pentry-reason" rows={2} maxLength={500} value={form.reason} onChange={e => { setForm(f => ({ ...f, reason: e.target.value })); setError(null); }} />
           </div>
 
-          {preview && <Alert><AlertDescription><strong>{minutesText(preview.plan.minutes)}</strong>, within the employee&apos;s working hours. Nothing is saved until you press Enter permission.{preview.charge && <> <strong>Over the month&apos;s free time: if approved, {preview.charge.text}.</strong><br />Free permission time: {lengthText(preview.charge.freeMinutes)} a month. Used so far: {lengthText(preview.charge.usedMinutes)}. With this request: {lengthText(preview.charge.usedMinutes + preview.charge.thisMinutes)}.</>}</AlertDescription></Alert>}
+          {preview && (
+            <div className="space-y-2">
+              <Alert><AlertDescription><strong>{minutesText(preview.plan.minutes)}</strong>, within the employee&apos;s working hours. Nothing is saved until you press Enter permission.</AlertDescription></Alert>
+              {preview.charge && (
+                <div className="rounded-md border border-amber-500/60 bg-amber-500/10 p-3 text-sm" data-testid="over-limit-preview">
+                  <p className="font-semibold">Warning: over the month&apos;s free permission time</p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                    <li>Free time: {lengthText(preview.charge.freeMinutes)} a month</li>
+                    <li>Used so far: {lengthText(preview.charge.usedMinutes)}</li>
+                    <li>With this request: {lengthText(preview.charge.usedMinutes + preview.charge.thisMinutes)}</li>
+                  </ul>
+                  <p className="mt-2 font-medium">If approved, {preview.charge.text}.</p>
+                </div>
+              )}
+            </div>
+          )}
           {error && <Alert variant="destructive"><AlertDescription className="whitespace-pre-line">{error}</AlertDescription></Alert>}
         </div>
         {!ready && <p className="text-sm text-muted-foreground" data-testid="check-hint">To check the times, choose {missingForPermission({ employee: employee !== null, date: form.date !== '', start: form.startTime !== '', end: form.endTime !== '' })}.</p>}

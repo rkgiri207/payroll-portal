@@ -9,7 +9,7 @@
  * use POST /api/attendance/sweep (with the ATTENDANCE_SWEEP_SECRET header) from an external
  * cron instead. The dashboard also triggers a throttled sweep while someone has it open.
  */
-import { pool } from '@workspace/db';
+import { pool } from '../../../../lib/db/src/index';
 import { asPoolLike } from '../../src/lib/attendance/db';
 import { runSweep } from '../../src/lib/attendance/sweeper';
 import { loadWhatsAppConfig } from '../../src/lib/attendance/whatsappSender';

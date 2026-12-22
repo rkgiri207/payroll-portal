@@ -7,6 +7,10 @@
   node_bundler = "esbuild"
   included_files = ["artifacts/payroll-portal/public/fonts/*.ttf"]
 
+# The attendance sweeper runs every 5 minutes (published deploy only).
+[functions."attendance-sweep"]
+  schedule = "*/5 * * * *"
+
 # Keep the existing browser and public-payslip URLs unchanged.  These are
 # rewrites, not redirects, so Express receives its original /api or /p path.
 [[redirects]]

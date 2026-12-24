@@ -248,7 +248,7 @@ export function DeductionsTab({ panel, line, isDirector, canEdit, onChanged }: {
 
   return (
     <div className="space-y-4" data-testid="deductions-tab">
-      <p className="text-sm text-muted-foreground">Salary advance, fine, loan recovery and so on for {monthLabel(panel.month, panel.year)}. They add up into this person&apos;s &quot;Other deductions&quot;, which lowers the net pay. The payslip shows only the total.</p>
+      <p className="text-sm text-muted-foreground">Salary advance, fine, loan recovery and so on for {monthLabel(panel.month, panel.year)}. They add up into this person&apos;s &quot;Other deductions&quot;, which lowers the net pay. When the month is finalised, the wage slip lists each one by name.</p>
       {panel.deductions.length === 0 ? <p className="text-sm">No named deductions this month.</p> : (
         <ul className="space-y-2">
           {panel.deductions.map(d => (

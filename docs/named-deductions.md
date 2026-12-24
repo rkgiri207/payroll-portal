@@ -12,4 +12,4 @@ Salary advance, fine, loan recovery and so on, each with its own name, for one p
 - Anything typed into "Other deductions" on the This month tab without a name stays as "not named". The total can't be set lower than the named deductions.
 - Named deductions are kept by month and person, so generating the month again keeps them.
 - The draft Excel file has an "Other deductions" sheet listing each named deduction and any part with no name.
-- The payslip is not changed: it shows only the total, as before.
+- The wage slip lists each named deduction on its own row (the unnamed part as "Others"). The names are saved with the record when the month is finalised, so they show only for months finalised after this was deployed.

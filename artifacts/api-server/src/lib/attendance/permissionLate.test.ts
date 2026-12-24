@@ -11,6 +11,8 @@ test('a permission covering the start of the shift moves the start; others do no
   assert.equal(permittedStart(at(9), [{ start: at(14), end: at(15) }]), at(9));
   assert.equal(permittedStart(at(9), [{ start: at(9, 5), end: at(10) }]), at(9), 'it must cover the start itself');
   assert.equal(permittedStart(at(9), [{ start: at(9, 30), end: at(10) }, { start: at(9), end: at(9, 30) }]), at(10), 'back to back');
+  assert.equal(permittedStart(at(9), [{ start: at(9, 5), end: at(9, 35) }], 5), at(9, 35), 'a permission starting inside the grace covers the start');
+  assert.equal(permittedStart(at(9), [{ start: at(9, 6), end: at(9, 35) }], 5), at(9), 'but not one that starts after the grace');
 });
 
 import { judgeWithPermission, shiftMiddle } from './permissionLate';
@@ -50,4 +52,20 @@ test('without morning leave, a 1:38 PM check-in is late from the normal start, a
 
 test('someone who arrives on time in the morning is never made late by the leave rule', async () => {
   assert.deepEqual(await judgeWithPermission(db({ afternoon: '13:00:00' }), 7, '2026-12-16', shift, at(9, 20)), { punctuality: 'ON_TIME', lateMinutes: null });
+});
+
+/** The database stands in with one approved permission and no leave. */
+const withPermission = (start: string, end: string): Queryable => ({
+  async query(sql: string) {
+    if (/from permission_requests/.test(sql)) return { rows: [{ start_time: start, end_time: end }], rowCount: 1 };
+    return { rows: [], rowCount: 0 };
+  },
+} as unknown as Queryable);
+
+test('after a permission no grace is added: only the permission is allowed for', async () => {
+  const nine: ShiftRow = { ...shift, loginTime: '09:00', graceMinutes: 5 };
+  const p = withPermission('09:05:00', '09:35:00');
+  assert.deepEqual(await judgeWithPermission(p, 7, '2026-12-16', nine, at(9, 35)), { punctuality: 'ON_TIME', lateMinutes: null });
+  assert.deepEqual(await judgeWithPermission(p, 7, '2026-12-16', nine, at(9, 36)), { punctuality: 'LATE', lateMinutes: 1 });
+  assert.deepEqual(await judgeWithPermission(p, 7, '2026-12-16', nine, at(9, 40)), { punctuality: 'LATE', lateMinutes: 5 });
 });

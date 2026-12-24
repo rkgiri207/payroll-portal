@@ -1,23 +1,34 @@
 /**
  * An approved permission that covers the start of the shift moves that day's start to the end of the permission.
  * So does approved morning half-day leave: the day then starts when the afternoon half starts (the campus's own time,
- * or the middle of the shift when it has none). The usual grace applies after it, and late minutes are counted the
- * usual way. Only that date is affected. Afternoon half-day leave does not change the start.
+ * or the middle of the shift when it has none). After a permission no grace is added: the allowed time is the permission only, and late minutes are counted from its end. After morning half-day leave the usual grace follows. Only that date is affected. Afternoon half-day leave does not change the start.
  */
 import { writeAudit } from './auditStore';
 import type { Queryable } from './db';
 import { evaluatePunctuality, type PunctualityResult, type ShiftRow } from './shift';
 import { timeToMinutes } from './time';
 
-export interface Span { start: number; end: number }
+/** `leave` marks the morning covered by half-day leave; a permission has no such mark. */
+export interface Span { start: number; end: number; leave?: boolean }
 
-/** Where the day starts after the permissions. Back-to-back permissions are followed one after another. */
-export function permittedStart(loginMinutes: number, spans: Span[]): number {
+/**
+ * Where the day starts after the permissions. Back-to-back permissions are followed one after another.
+ * A permission that begins within the grace minutes after the shift start still covers the start (the grace is free anyway),
+ * so a permission from 9:05 on a 9:00 shift with 5 minutes' grace counts.
+ */
+export function permittedStart(loginMinutes: number, spans: Span[], graceMinutes = 0): number {
+  return permittedWindow(loginMinutes, spans, graceMinutes).start;
+}
+
+/** The start after the spans, and whether the shift's grace still follows it (it does after half-day leave, never after a permission). */
+export function permittedWindow(loginMinutes: number, spans: Span[], graceMinutes = 0): { start: number; graceFollows: boolean } {
   let start = loginMinutes;
+  let reach = loginMinutes + graceMinutes;
+  let graceFollows = true;
   for (const span of [...spans].sort((a, b) => a.start - b.start)) {
-    if (span.start <= start && span.end > start) start = span.end;
+    if (span.start <= reach && span.end > start) { start = span.end; reach = span.end; graceFollows = span.leave === true; }
   }
-  return start;
+  return { start, graceFollows };
 }
 
 const asTime = (minutes: number): string => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
@@ -54,7 +65,7 @@ async function approvedSpans(q: Queryable, employeeId: number, date: string, log
   );
   const spans = rows.map(r => ({ start: timeToMinutes(r.start_time), end: timeToMinutes(r.end_time) }));
   const morning = await morningLeaveSpan(q, employeeId, date, loginMinutes, logoutMinutes);
-  return morning ? [...spans, morning] : spans;
+  return morning ? [...spans, { ...morning, leave: true }] : spans;
 }
 
 /** On time or late at this minute, allowing for approved permissions. Permissions are only read for a late arrival. */
@@ -64,8 +75,9 @@ export async function judgeWithPermission(
   const plain = evaluatePunctuality(shift, minute);
   if (!shift || plain.punctuality !== 'LATE') return plain;
   const login = timeToMinutes(shift.loginTime);
-  const start = permittedStart(login, await approvedSpans(q, employeeId, date, login, timeToMinutes(shift.logoutTime)));
-  return evaluatePunctuality({ ...shift, loginTime: asTime(start) }, minute);
+  const { start, graceFollows } = permittedWindow(login, await approvedSpans(q, employeeId, date, login, timeToMinutes(shift.logoutTime)), shift.graceMinutes);
+  // After a permission only the permission is allowed for: no grace is added. After half-day leave the grace still follows.
+  return evaluatePunctuality({ ...shift, loginTime: asTime(start), graceMinutes: graceFollows ? shift.graceMinutes : 0 }, minute);
 }
 
 /**
@@ -84,8 +96,8 @@ export async function recheckCheckIn(q: Queryable, employeeId: number, date: str
   const event = rows[0];
   if (!event) return;
   const login = timeToMinutes(event.login);
-  const start = permittedStart(login, await approvedSpans(q, employeeId, date, login, event.logout ? timeToMinutes(event.logout) : null));
-  const late = timeToMinutes(event.at) - (start + Number(event.grace));
+  const { start, graceFollows } = permittedWindow(login, await approvedSpans(q, employeeId, date, login, event.logout ? timeToMinutes(event.logout) : null), Number(event.grace));
+  const late = timeToMinutes(event.at) - (start + (graceFollows ? Number(event.grace) : 0));
   const next = late > 0 ? { punctuality: 'LATE', lateMinutes: late } : { punctuality: 'ON_TIME', lateMinutes: null };
   if (next.punctuality === event.punctuality && next.lateMinutes === event.late_minutes) return;
 

@@ -4,6 +4,7 @@ import { validateIndianMobile } from '../mobileValidator';
 import { calculateLine, round2, type CalcSettings } from './payrollCalc';
 import { monthName, type DraftLine } from './payrollCalcStore';
 import { extrasTotal, listExtras } from './extraEarnings';
+import { listDeductions } from './deductionList';
 
 /**
  * Finalise: turn an open draft into an ordinary payroll run, in exactly the shape an Excel upload produces,
@@ -25,6 +26,8 @@ export interface PayslipCalc {
   statWages: number; allowancesAboveHalf: number; employerPf: number; employerEsi: number; costToCompany: number;
   pfPct: number; esiPct: number; employerEsiPct: number;
   bankAccount: string | null; ifsc: string | null;
+  /** Named parts of "Other deductions", printed one per row on the wage slip. */
+  deductions?: { label: string; amount: number }[];
 }
 
 export const maskAccount = (account: string | null | undefined): string | null => {
@@ -52,6 +55,7 @@ export function payslipCalcFor(l: DraftLine, settings: CalcSettings, bank: { acc
     employerPf, employerEsi, costToCompany: round2(a.earnedGross + employerPf + employerEsi),
     pfPct: round2(settings.pfEmployeeRate * 100), esiPct: round2(settings.esiEmployeeRate * 100), employerEsiPct: round2(settings.esiEmployerRate * 100),
     bankAccount: maskAccount(bank.account), ifsc: bank.ifsc,
+    ...((l.deductions ?? []).length > 0 ? { deductions: (l.deductions ?? []).map(d => ({ label: d.label, amount: d.amount })) } : {}),
   };
 }
 
@@ -127,6 +131,8 @@ async function load(q: Queryable, draftId: number, lock: boolean): Promise<Loade
   })) as unknown as DraftLine[];
   const extras = await listExtras(q, d.pay_month, d.pay_year);
   for (const l of lines) l.extras = extras.filter(x => x.employeeId === l.employeeId);
+  const deductions = await listDeductions(q, d.pay_month, d.pay_year);
+  for (const l of lines) l.deductions = deductions.filter(x => x.employeeId === l.employeeId);
   return { draft: { id: d.id, month: d.pay_month, year: d.pay_year, status: d.status, settings: d.settings_snapshot }, lines };
 }
 

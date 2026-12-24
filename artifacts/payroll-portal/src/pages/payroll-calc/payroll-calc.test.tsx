@@ -326,3 +326,21 @@ test('finalising asks for the details to be checked first', () => {
   assert.ok(html.includes('leave, loss of pay (LOP), permissions'));
   assert.ok(html.includes('I have checked these details.') && html.includes('aria-checked="false"'));
 });
+
+import { DeductionsTab } from './employee-panel';
+import type { EmployeePanel } from './api';
+
+test('the Deductions tab lists the named deductions, the total, and what has no name', () => {
+  const l = line({ otherDeductions: 1700 });
+  const panel = {
+    lineId: l.id, draftStatus: 'DRAFT', month: 10, year: 2026, extras: [],
+    deductions: [{ id: 1, employeeId: l.employeeId, label: 'Salary advance', amount: 1000, note: 'Diwali' }, { id: 2, employeeId: l.employeeId, label: 'Fine', amount: 500, note: null }],
+  } as unknown as EmployeePanel;
+  const client = new QueryClient();
+  const html = renderToStaticMarkup(<QueryClientProvider client={client}><DeductionsTab panel={panel} line={l} isDirector canEdit onChanged={() => {}} /></QueryClientProvider>);
+  assert.ok(html.includes('Salary advance') && html.includes('Fine') && html.includes('Diwali'));
+  assert.ok(html.includes('data-testid="deductions-total"') && html.includes('has no name'), 'the part without a name is explained');
+  assert.ok(html.includes('data-testid="add-deduction"'), 'the Director can add one');
+  const readOnly = renderToStaticMarkup(<QueryClientProvider client={client}><DeductionsTab panel={panel} line={l} isDirector={false} canEdit onChanged={() => {}} /></QueryClientProvider>);
+  assert.ok(!readOnly.includes('data-testid="add-deduction"'), 'only the Director adds');
+});

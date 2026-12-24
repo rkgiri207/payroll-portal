@@ -160,6 +160,7 @@ export const excelSaveCount = (rows: { row: number; status: string }[], confirme
 
 // ── Extra earnings ─────────────────────────────────────────────────────────────
 export const EARNING_SUGGESTIONS = ['Bonus', 'Incentive', 'Arrears', 'Diwali bonus', 'Allowance'];
+export const DEDUCTION_SUGGESTIONS = ['Salary advance', 'Fine', 'Loan recovery', 'Damage recovery', 'Other'];
 
 /** The amount each ticked person gets: the same figure for everyone, then any person's own figure on top. */
 export function earningAmounts(

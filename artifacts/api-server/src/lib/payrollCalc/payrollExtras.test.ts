@@ -73,3 +73,20 @@ test('employee details are tidied and checked before they touch the shared recor
   const noCode = validateDetails({ employeeCode: 'NEW', designation: 'Clerk' }, '2026-12-04');
   assert.ok(noCode.ok && !('employeeCode' in noCode.value), 'the employee code can never be changed from here');
 });
+
+import { validateAddDeduction } from './extraDeductions';
+
+test('a named deduction needs a person on the sheet, a name and an amount', () => {
+  const ok = validateAddDeduction({ lineId: 7, label: '  Salary   advance ', amount: 1000.456, note: ' Diwali ' });
+  assert.ok(ok.ok && ok.value.label === 'Salary advance' && ok.value.amount === 1000.46 && ok.value.note === 'Diwali');
+  const refusals: [unknown, string][] = [
+    [null, 'deduction details'], [{ label: 'Fine', amount: 5 }, 'person'], [{ lineId: 1, label: '', amount: 5 }, 'name the deduction'.replace('name the deduction', 'name')],
+    [{ lineId: 1, label: 'Fine', amount: 0 }, 'more than 0'], [{ lineId: 1, label: 'Fine', amount: 'x' }, 'number'],
+  ];
+  for (const [body, text] of refusals) {
+    const r = validateAddDeduction(body);
+    assert.ok(!r.ok && r.error.includes(text), `${JSON.stringify(body)} -> ${!r.ok ? r.error : 'accepted'}`);
+  }
+  const named = validateAddDeduction({ lineId: 1, label: '', amount: 5 });
+  assert.ok(!named.ok && /deduction/.test(named.error) && !/earning/.test(named.error));
+});

@@ -104,6 +104,12 @@ export function WageSlipDocument({ record, calc, run, company }: Props) {
     .filter(([key, value]) => key.toLowerCase() !== 'travel allowance' && num(value) !== 0)
     .map(([key, value]) => ({ label: key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]/g, ' ').replace(/\b\w/g, c => c.toUpperCase()), amount: num(value) }));
   const otherDeductions = num(record.otherDeductions);
+  // Named deductions are printed one per row; whatever has no name is "Others". Without names, the single row as before.
+  const named = (calc.deductions ?? []).filter(d => d.amount > 0);
+  const unnamed = Math.round((otherDeductions - named.reduce((t, d) => t + d.amount, 0)) * 100) / 100;
+  const deductionRows: Array<{ label: string; amount: number }> = named.length === 0
+    ? [{ label: 'Advances / fines / others', amount: otherDeductions }]
+    : [...named, ...(unnamed > 0 ? [{ label: 'Others', amount: unnamed }] : [])];
   const totalDeductions = num(record.pfEmployee) + num(record.esiEmployee) + num(record.pt) + otherDeductions;
   const monthLabel = `${wagePeriod(run)}`;
 
@@ -158,7 +164,7 @@ export function WageSlipDocument({ record, calc, run, company }: Props) {
             <Row label={`Provident fund (${wageAmount(calc.pfPct)}%)`} b={wageAmount(record.pfEmployee)} />
             <Row label={`ESI (${wageAmount(calc.esiPct)}%)`} b={wageAmount(record.esiEmployee)} />
             <Row label="Professional tax (AP)" b={wageAmount(record.pt)} />
-            <Row label="Advances / fines / others" b={wageAmount(otherDeductions)} />
+            {deductionRows.map(d => <Row key={d.label} label={d.label} b={wageAmount(d.amount)} />)}
             <Row label="Total deductions" b={wageAmount(totalDeductions)} bold />
           </View>
         </View>

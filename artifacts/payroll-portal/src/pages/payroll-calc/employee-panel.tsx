@@ -13,7 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
 import { calcGet, calcPatch, calcPost, calcPut, calcKeys, errorText, panelKeys, type DraftLine, type EmployeePanel } from './api';
 import { AddEarningDialog } from './add-earning-dialog';
-import { daysText, editFormOf, monthLabel, monthWords, patchFromForm, rupees, shortDate, type EditForm } from './helpers';
+import { DEDUCTION_SUGGESTIONS, daysText, editFormOf, monthLabel, monthWords, patchFromForm, rupees, shortDate, type EditForm } from './helpers';
 import { IncrementDialog } from './increment-dialog';
 
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
@@ -56,7 +56,7 @@ export function MonthTab({ line, monthText, canEdit, isDirector, onChanged, onCl
         {field('m-days', 'Days payable', 'daysPayable', 'Out of the standard days')}
         {field('m-working', `Working days in ${monthText}`, 'workingDays', 'Confirmed for everyone when this payroll was generated. To change it, generate the month again. LOP per day = gross ÷ this')}
         {field('m-lop', 'LOP days', 'lopDays', `Absent ${daysText(line.absentDays)} + unpaid leave ${daysText(line.leaveLopDays)}${line.permissionLopDays ? ` + permissions ${daysText(line.permissionLopDays)}` : ''} + lates ${daysText(line.lateLopDays)} (${line.lateCount} lates)`)}
-        {field('m-other', 'Other deductions (₹)', 'otherDeductions', 'Advance, recovery and so on')}
+        {field('m-other', 'Other deductions (₹)', 'otherDeductions', 'The total taken off net pay. Named deductions (advance, fine and so on) are on the Deductions tab and are included here')}
       </div>
       <div className="flex flex-wrap gap-6">
         <div className="flex items-center gap-3"><Switch id="m-pf" checked={form.pfApplicable} disabled={!canEdit} onCheckedChange={v => set('pfApplicable', v)} /><Label htmlFor="m-pf">In EPFO (PF applies)</Label></div>
@@ -214,6 +214,83 @@ export function SalaryTab({ panel, isDirector, onChanged }: { panel: EmployeePan
   );
 }
 
+// ── This month's named deductions ─────────────────────────────────────────────
+export function DeductionsTab({ panel, line, isDirector, canEdit, onChanged }: { panel: EmployeePanel; line: DraftLine; isDirector: boolean; canEdit: boolean; onChanged(): void }) {
+  const { toast } = useToast();
+  const client = useQueryClient();
+  const [label, setLabel] = useState('');
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [amounts, setAmounts] = useState<Record<number, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const refresh = () => { void client.invalidateQueries({ queryKey: panelKeys.panel(panel.lineId) }); onChanged(); };
+  const add = useMutation({
+    mutationFn: () => {
+      const n = Number(amount);
+      if (!label.trim()) throw new Error('Give the deduction a name, for example Salary advance');
+      if (!Number.isFinite(n) || n <= 0) throw new Error('The amount must be more than 0');
+      return calcPost<{ replaced: boolean }>('/deductions', { lineId: panel.lineId, label, amount: n, note: note.trim() || null });
+    },
+    onSuccess: r => { toast({ title: r.replaced ? `${label} was changed` : `${label} added` }); setLabel(''); setAmount(''); setNote(''); setError(null); refresh(); },
+    onError: e => setError(errorText(e)),
+  });
+  const change = useMutation({
+    mutationFn: (v: { id: number; amount: number }) => calcPut(`/deductions/${v.id}`, { amount: v.amount }),
+    onSuccess: () => { toast({ title: 'Deduction changed' }); setError(null); refresh(); }, onError: e => setError(errorText(e)),
+  });
+  const remove = useMutation({
+    mutationFn: (id: number) => fetch(`/api/payroll-calc/deductions/${id}`, { method: 'DELETE', credentials: 'include' }).then(async r => { if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not remove it'); }),
+    onSuccess: () => { toast({ title: 'Deduction removed' }); setError(null); refresh(); }, onError: e => setError(errorText(e)),
+  });
+  const named = panel.deductions.reduce((a, d) => a + d.amount, 0);
+  const notNamed = Math.round((line.otherDeductions - named) * 100) / 100;
+  const editable = isDirector && canEdit;
+
+  return (
+    <div className="space-y-4" data-testid="deductions-tab">
+      <p className="text-sm text-muted-foreground">Salary advance, fine, loan recovery and so on for {monthLabel(panel.month, panel.year)}. They add up into this person&apos;s &quot;Other deductions&quot;, which lowers the net pay. When the month is finalised, the wage slip lists each one by name.</p>
+      {panel.deductions.length === 0 ? <p className="text-sm">No named deductions this month.</p> : (
+        <ul className="space-y-2">
+          {panel.deductions.map(d => (
+            <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm">
+              <span><span className="font-medium">{d.label}</span>{d.note && <span className="block text-xs text-muted-foreground">{d.note}</span>}</span>
+              <span className="flex items-center gap-2">
+                {editable ? (
+                  <>
+                    <Input aria-label={`Amount of ${d.label}`} className="h-8 w-28" inputMode="decimal" value={amounts[d.id] ?? String(d.amount)} onChange={ev => setAmounts(a => ({ ...a, [d.id]: ev.target.value }))} />
+                    <Button type="button" size="sm" variant="outline" disabled={change.isPending || Number(amounts[d.id] ?? d.amount) === d.amount}
+                      onClick={() => { setError(null); const n = Number(amounts[d.id]); if (!Number.isFinite(n) || n <= 0) { setError('The amount must be more than 0'); return; } change.mutate({ id: d.id, amount: n }); }}>Save</Button>
+                    <Button type="button" size="icon" variant="ghost" aria-label={`Remove ${d.label}`} disabled={remove.isPending} onClick={() => { setError(null); remove.mutate(d.id); }}><Trash2 className="h-4 w-4" /></Button>
+                  </>
+                ) : <span className="font-medium tabular-nums">₹{rupees(d.amount)}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-sm" data-testid="deductions-total">
+        Other deductions in all: <span className="font-semibold">₹{rupees(line.otherDeductions)}</span>
+        {notNamed > 0 && <span className="text-muted-foreground"> (₹{rupees(notNamed)} of it has no name, typed in on the This month tab)</span>}
+      </p>
+      {error && <p className="text-xs text-destructive">{error}</p>}
+      {editable && (
+        <form className="space-y-3 rounded-md border p-3" onSubmit={e => { e.preventDefault(); setError(null); add.mutate(); }}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Name of the deduction">
+              <Input id="ded-label" list="ded-suggestions" value={label} onChange={e => setLabel(e.target.value)} maxLength={40} autoComplete="off" placeholder="for example Salary advance" />
+              <datalist id="ded-suggestions">{DEDUCTION_SUGGESTIONS.map(s => <option key={s} value={s} />)}</datalist>
+            </Field>
+            <Field label="Amount (₹)"><Input id="ded-amount" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} /></Field>
+          </div>
+          <Field label="Note (optional)"><Input id="ded-note" value={note} onChange={e => setNote(e.target.value)} maxLength={200} /></Field>
+          <Button type="submit" size="sm" disabled={add.isPending} data-testid="add-deduction">{add.isPending ? 'Adding…' : 'Add deduction'}</Button>
+          <p className="text-xs text-muted-foreground">A deduction with the same name this month is replaced.</p>
+        </form>
+      )}
+    </div>
+  );
+}
+
 // ── This month's extra earnings ───────────────────────────────────────────────
 export function EarningsTab({ panel, line, isDirector, canEdit, onChanged }: { panel: EmployeePanel; line: DraftLine; isDirector: boolean; canEdit: boolean; onChanged(): void }) {
   const { toast } = useToast();
@@ -288,11 +365,13 @@ export function EmployeePanelDialog({ line, role, onClose, onChanged }: { line: 
               <TabsTrigger value="details">Details</TabsTrigger>
               <TabsTrigger value="salary">Salary</TabsTrigger>
               <TabsTrigger value="earnings">Extra earnings{panel.data.extras.length > 0 ? ` (${panel.data.extras.length})` : ''}</TabsTrigger>
+              <TabsTrigger value="deductions">Deductions{panel.data.deductions.length > 0 ? ` (${panel.data.deductions.length})` : ''}</TabsTrigger>
             </TabsList>
             <TabsContent value="month" className="pt-4"><MonthTab line={line} monthText={monthLabel(panel.data.month, panel.data.year)} canEdit={open} isDirector={isDirector} onChanged={changed} onClose={onClose} /></TabsContent>
             <TabsContent value="details" className="pt-4"><DetailsTab panel={panel.data} canEdit={open && isDirector} onChanged={changed} /></TabsContent>
             <TabsContent value="salary" className="pt-4"><SalaryTab panel={panel.data} isDirector={isDirector} onChanged={changed} /></TabsContent>
             <TabsContent value="earnings" className="pt-4"><EarningsTab panel={panel.data} line={line} isDirector={isDirector} canEdit={open} onChanged={changed} /></TabsContent>
+            <TabsContent value="deductions" className="pt-4"><DeductionsTab panel={panel.data} line={line} isDirector={isDirector} canEdit={open} onChanged={changed} /></TabsContent>
           </Tabs>
         )}
         <DialogFooter><Button variant="outline" onClick={onClose}>Close</Button></DialogFooter>

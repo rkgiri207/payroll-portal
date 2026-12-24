@@ -2,6 +2,7 @@ import { writeAudit } from '../attendance/auditStore';
 import { AbortTransaction, withTransaction, type PoolLike, type Queryable } from '../attendance/db';
 import { maskPhone } from '../attendance/webhookSecurity';
 import { validateIndianMobile } from '../mobileValidator';
+import { listDeductions, type DeductionView } from './deductionList';
 import { listExtras, type ExtraView } from './extraEarnings';
 import { listHistory, type HistoryRow } from './salaryHistory';
 
@@ -18,6 +19,8 @@ export interface EmployeePanel {
   bank: { accountLast4: string | null; ifsc: string | null } | null;
   shift: string | null;
   extras: ExtraView[];
+  /** Named parts of this month's "Other deductions". */
+  deductions: DeductionView[];
 }
 
 export async function getPanel(q: Queryable, lineId: number, includeBank: boolean): Promise<EmployeePanel | null> {
@@ -44,12 +47,13 @@ export async function getPanel(q: Queryable, lineId: number, includeBank: boolea
   const x = e.rows[0];
   if (!x) return null;
   const extras = (await listExtras(q, l.pay_month, l.pay_year)).filter(item => item.employeeId === l.employee_id);
+  const deductions = (await listDeductions(q, l.pay_month, l.pay_year)).filter(item => item.employeeId === l.employee_id);
   return {
     lineId, draftStatus: l.status, month: l.pay_month, year: l.pay_year,
     employee: { id: x.id, code: x.employee_code, name: x.employee_name, designation: x.designation, branch: x.branch, mobile: x.mobile_number, email: x.email, joiningDate: x.joining_date, status: x.status },
     salary: { monthlyGross: x.gross, pfApplicable: x.pf, esiApplicable: x.esi, pwd: x.pwd, esiContinue: x.esi_continue, lastWorkingDay: x.last_day, history: await listHistory(q, l.employee_id) },
     bank: includeBank ? { accountLast4: x.last4, ifsc: x.ifsc } : null,
-    shift: x.shift_name, extras,
+    shift: x.shift_name, extras, deductions,
   };
 }
 

@@ -76,7 +76,7 @@ const view = (lines: DraftLine[], status = 'DRAFT'): DraftView => ({
 
 test('the Excel file has the workbook layout on sheet one and the extras on later sheets', () => {
   const book = XLSX.read(buildDraftWorkbook(view([line()]), new Map([[1, '9849136605']])), { type: 'buffer' });
-  assert.deepEqual(book.SheetNames, ['Payroll October 2026', 'Summary', 'LOP details', 'Extra earnings', 'Rules used']);
+  assert.deepEqual(book.SheetNames, ['Payroll October 2026', 'Summary', 'LOP details', 'Extra earnings', 'Other deductions', 'Rules used']);
   const grid = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets['Payroll October 2026']!, { header: 1 });
   assert.deepEqual(grid[0], [...SHEET_HEADERS]);
   assert.equal(SHEET_HEADERS.length, 23);
@@ -183,4 +183,11 @@ test('the wage slip renders a valid PDF when the record carries the wage-slip fi
   assert.equal(summary.pageObjectCount, 1, 'the wage slip fits on one page');
   assert.ok(summary.textShowOperatorCount > 20);
   assert.equal(summary.parseError, null);
+});
+
+test('the Excel file lists each named deduction, and what was typed in without a name', () => {
+  const l = line({ id: 3, otherDeductions: 1700, deductions: [{ id: 1, employeeId: 1, label: 'Salary advance', amount: 1000, note: 'Diwali' }, { id: 2, employeeId: 1, label: 'Fine', amount: 500, note: null }] });
+  const book = XLSX.read(buildDraftWorkbook(view([l]), new Map()), { type: 'buffer' });
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets['Other deductions']!, { header: 1 });
+  assert.deepEqual(rows.slice(1).map(r => [r[2], r[3], r[4]]), [['Salary advance', 1000, 1700], ['Fine', 500, 1700], ['Not named', 200, 1700]]);
 });

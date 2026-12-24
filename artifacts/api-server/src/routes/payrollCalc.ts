@@ -15,6 +15,7 @@ import { finaliseCheck, finaliseDraft } from '../lib/payrollCalc/finalise';
 import { cbxCheck, cbxFile, commitImport, listBank, previewImport, saveBank, validateBank } from '../lib/payrollCalc/bankStore';
 import { istParts } from '../lib/attendance/time';
 import { addExtras, changeExtra, validateAddExtras, validateAmount } from '../lib/payrollCalc/extraEarnings';
+import { addDeduction, changeDeduction, validateAddDeduction } from '../lib/payrollCalc/extraDeductions';
 import { getPanel, setLastWorkingDay, updateDetails, validateDetails } from '../lib/payrollCalc/employeePanel';
 import { applyIncrement, carryGrossForward, defaultIncrementMonth, listHistory, previewIncrement, validateIncrement } from '../lib/payrollCalc/salaryHistory';
 import { commitRows, matchRows, MAX_IMPORT_BYTES, parseSalaryWorkbook } from '../lib/payrollCalc/salaryImport';
@@ -221,6 +222,40 @@ router.put('/payroll-calc/extras/:id', directorOnly, handle(async (req, res) => 
   const note = body.note === undefined ? undefined : typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 200) : null;
   if (amount === undefined && note === undefined) return bad(res, 'Nothing to change');
   const result = await changeExtra(db, { id, userId: actorOf(res).userId, remove: false, amount, note });
+  if (!result.ok) return bad(res, result.error, result.status);
+  res.json({ ok: true });
+}));
+
+// ── Named other deductions: salary advance, fine, loan recovery... They add into the person's "Other deductions" ──
+router.post('/payroll-calc/deductions', directorOnly, handle(async (req, res) => {
+  const input = validateAddDeduction(req.body);
+  if (!input.ok) return bad(res, input.error);
+  const result = await addDeduction(db, input.value, actorOf(res).userId);
+  if (!result.ok) return bad(res, result.error, result.status);
+  res.status(201).json({ ok: true, replaced: result.replaced });
+}));
+
+router.put('/payroll-calc/deductions/:id', directorOnly, handle(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return bad(res, 'Invalid deduction');
+  const body = (req.body ?? {}) as { amount?: unknown; note?: unknown };
+  let amount: number | undefined;
+  if (body.amount !== undefined) {
+    const a = validateAmount(body.amount);
+    if (!a.ok) return bad(res, a.error);
+    amount = a.amount;
+  }
+  const note = body.note === undefined ? undefined : typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 200) : null;
+  if (amount === undefined && note === undefined) return bad(res, 'Nothing to change');
+  const result = await changeDeduction(db, { id, userId: actorOf(res).userId, remove: false, amount, note });
+  if (!result.ok) return bad(res, result.error, result.status);
+  res.json({ ok: true });
+}));
+
+router.delete('/payroll-calc/deductions/:id', directorOnly, handle(async (req, res) => {
+  const id = idOf(req.params.id);
+  if (!id) return bad(res, 'Invalid deduction');
+  const result = await changeDeduction(db, { id, userId: actorOf(res).userId, remove: true });
   if (!result.ok) return bad(res, result.error, result.status);
   res.json({ ok: true });
 }));

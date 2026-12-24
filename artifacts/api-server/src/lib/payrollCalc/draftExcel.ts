@@ -95,6 +95,18 @@ export function buildDraftWorkbook(view: DraftView, mobiles: Map<number, string 
   styled(ex, [12, 28, 24, 14, 14, 16, 40], new Set([3, 4, 5]));
   XLSX.utils.book_append_sheet(wb, ex, 'Extra earnings');
 
+  // 4b. What each person's "Other deductions" is made of: the named ones, and anything typed in without a name.
+  const dedRows: (string | number)[][] = [['Employee ID', 'Employee Name', 'Deduction', 'Amount', 'Total other deductions', 'Note']];
+  for (const l of lines) {
+    const named = l.deductions ?? [];
+    for (const d of named) dedRows.push([safeText(l.employeeCode), safeText(l.employeeName), safeText(d.label), d.amount, l.otherDeductions, safeText(d.note ?? '')]);
+    const rest = Math.round((l.otherDeductions - named.reduce((t, d) => t + d.amount, 0)) * 100) / 100;
+    if (rest > 0) dedRows.push([safeText(l.employeeCode), safeText(l.employeeName), 'Not named', rest, l.otherDeductions, '']);
+  }
+  const ded = XLSX.utils.aoa_to_sheet(dedRows);
+  styled(ded, [12, 28, 24, 14, 22, 40], new Set([3, 4]));
+  XLSX.utils.book_append_sheet(wb, ded, 'Other deductions');
+
   // 5. The rules this sheet used.
   const rules: (string | number)[][] = [['Rule', 'Value']];
   for (const [key, text] of RULE_LABELS) rules.push([text, draft.settings[key]]);

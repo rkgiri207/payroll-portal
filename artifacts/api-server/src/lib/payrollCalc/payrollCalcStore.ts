@@ -1,6 +1,7 @@
 import { writeAudit } from '../attendance/auditStore';
 import { AbortTransaction, withTransaction, type PoolLike, type Queryable } from '../attendance/db';
 import { extrasTotal, listExtras, type ExtraView } from './extraEarnings';
+import { deductionsTotal, listDeductions, namedTotals, type DeductionView } from './deductionList';
 import { setCurrentGross } from './salaryHistory';
 import { findAcademicYearForDate } from '../leave/academicYear';
 import { getAcademicYear, previewWorkingDays } from '../leave/calendarStore';
@@ -146,6 +147,8 @@ export interface DraftLine {
   editedFields: string[]; warnings: string[];
   /** Bonus, incentive, arrears and so on for this month, paid on top of the net pay. `payable` is net plus these. */
   extras?: ExtraView[]; payable?: number;
+  /** The named parts of "Other deductions" (salary advance, fine...). Anything in the total that is not named is "not named". */
+  deductions?: DeductionView[];
 }
 
 export interface DraftHeader {
@@ -352,6 +355,7 @@ async function computeSheet(q: Queryable, month: number, year: number, settingsO
     ? `Every ${settings.latesPerDeduction} valid lates cost ${settings.lateDeductionDays} day. ${[...latesBy.entries()].filter(([, n]) => lateLopDays(n, settings) > 0).length} people are affected.`
     : 'The late rule is switched off in the settings.');
 
+  const namedBy = await namedTotals(q, month, year);
   const lines: ComputedLine[] = included.map(({ fact, daysPayable }) => {
     const workingDays = confirmed ?? working.get(fact.id) ?? fallback;
     const absent = absentOf(fact);
@@ -361,7 +365,7 @@ async function computeSheet(q: Queryable, month: number, year: number, settingsO
     const lateLop = lateLopDays(lateCount, settings);
     const inputs: LineInputs = {
       monthlyGross: fact.monthly_gross, daysPayable, workingDays, lopDays: round2(leaveLop + permissionLop + lateLop + absent.days),
-      pfApplicable: fact.pf_applicable, esiApplicable: fact.esi_applicable, pwd: fact.pwd, esiContinue: fact.esi_continue, otherDeductions: 0,
+      pfApplicable: fact.pf_applicable, esiApplicable: fact.esi_applicable, pwd: fact.pwd, esiContinue: fact.esi_continue, otherDeductions: namedBy.get(fact.id) ?? 0,
     };
     const amounts = calculateLine(inputs, settings);
     const warnings = [...amounts.warnings];
@@ -534,9 +538,11 @@ export async function getDraft(q: Queryable, draftId: number): Promise<DraftView
   const extras = await listExtras(q, header.payMonth, header.payYear);
   const byPerson = new Map<number, ExtraView[]>();
   for (const e of extras) byPerson.set(e.employeeId, [...(byPerson.get(e.employeeId) ?? []), e]);
+  const named = new Map<number, DeductionView[]>();
+  for (const d of await listDeductions(q, header.payMonth, header.payYear)) named.set(d.employeeId, [...(named.get(d.employeeId) ?? []), d]);
   const mapped = lines.rows.map(toLine).map(l => {
     const own = byPerson.get(l.employeeId) ?? [];
-    return { ...l, extras: own, payable: round2(l.net + extrasTotal(own)) };
+    return { ...l, extras: own, deductions: named.get(l.employeeId) ?? [], payable: round2(l.net + extrasTotal(own)) };
   });
   return { draft: header, lines: mapped, totals: totalsOf(mapped) };
 }
@@ -587,20 +593,29 @@ export type UpdateResult = { ok: true; line: DraftLine; totals: DraftTotals } | 
 
 /** Correct a line's inputs. The amounts are always worked out again from the inputs, so a sheet can never disagree with itself. */
 export async function updateLine(pool: PoolLike, lineId: number, patch: LinePatch, reason: string | null, userId: number): Promise<UpdateResult> {
-  return withTransaction(pool, async (q): Promise<UpdateResult> => {
+  return withTransaction(pool, q => updateLineIn(q, lineId, patch, reason, userId));
+}
+
+/** The same, inside a transaction the caller already has open. */
+export async function updateLineIn(q: Queryable, lineId: number, patch: LinePatch, reason: string | null, userId: number): Promise<UpdateResult> {
+  {
     const found = await q.query<LineRow & { draft_id: number }>(
       `select ${LINE_SELECT}, draft_id from payroll_draft_lines where id = $1 for update`, [lineId],
     );
     const row = found.rows[0];
     if (!row) return { ok: false, error: 'Line not found', status: 404 };
-    const head = await q.query<{ status: string; snapshot: CalcSettings }>(
-      `select status, settings_snapshot as snapshot from payroll_drafts where id = $1`, [row.draft_id],
+    const head = await q.query<{ status: string; snapshot: CalcSettings; pay_month: number; pay_year: number }>(
+      `select status, settings_snapshot as snapshot, pay_month, pay_year from payroll_drafts where id = $1`, [row.draft_id],
     );
     if (head.rows[0]?.status !== 'DRAFT') return { ok: false, error: 'This sheet is no longer a draft, so it cannot be edited', status: 409 };
     const snapshot = head.rows[0].snapshot;
     if (!('esiCeiling' in snapshot)) return { ok: false, error: 'This sheet was made with the earlier payroll rules. Generate the month again before editing it.', status: 409 };
 
     const before = toLine(row);
+    if (patch.otherDeductions !== undefined) {
+      const named = deductionsTotal((await listDeductions(q, head.rows[0].pay_month, head.rows[0].pay_year)).filter(d => d.employeeId === before.employeeId));
+      if (patch.otherDeductions < named) return { ok: false, error: `Other deductions cannot be less than the named deductions (${named.toFixed(2)}). Change them on the Deductions tab.`, status: 409 };
+    }
     const inputs: LineInputs = {
       monthlyGross: patch.monthlyGross ?? before.monthlyGross, daysPayable: patch.daysPayable ?? before.daysPayable,
       workingDays: patch.workingDays ?? before.workingDays, lopDays: patch.lopDays ?? before.lopDays,
@@ -632,7 +647,7 @@ export async function updateLine(pool: PoolLike, lineId: number, patch: LinePatc
     const view = await getDraft(q, row.draft_id);
     const line = view!.lines.find(l => l.id === lineId)!;
     return { ok: true, line, totals: view!.totals };
-  });
+  }
 }
 
 export async function discardDraft(q: Queryable, draftId: number, userId: number): Promise<{ ok: true } | { ok: false; error: string; status: number }> {

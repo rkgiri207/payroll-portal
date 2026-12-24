@@ -53,6 +53,8 @@ export interface DraftLine {
   editedFields: string[]; warnings: string[];
   /** Bonus, incentive, arrears and so on for the month, paid on top of the net pay. */
   extras?: ExtraView[]; payable?: number;
+  /** The named parts of "Other deductions". */
+  deductions?: ExtraView[];
 }
 export interface DraftHeader {
   id: number; payMonth: number; payYear: number; status: string; createdAt: string; finalisedAt: string | null; finalisedRunId: number | null;
@@ -147,6 +149,8 @@ export interface EmployeePanel {
   bank: { accountLast4: string | null; ifsc: string | null } | null;
   shift: string | null;
   extras: ExtraView[];
+  /** Named parts of this month's "Other deductions" (same shape as an extra earning). */
+  deductions: ExtraView[];
 }
 
 export interface IncrementRow { employeeId: number; employeeCode: string; employeeName: string; oldGross: number; newGross: number; change: number; arrears: number }

@@ -191,3 +191,37 @@ test('the Excel file lists each named deduction, and what was typed in without a
   const rows = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets['Other deductions']!, { header: 1 });
   assert.deepEqual(rows.slice(1).map(r => [r[2], r[3], r[4]]), [['Salary advance', 1000, 1700], ['Fine', 500, 1700], ['Not named', 200, 1700]]);
 });
+
+import { WageSlipDocument } from '../../../../payroll-portal/src/lib/payslip/WageSlipDocument';
+
+/** The text a React element tree prints, with the function components (the slip's rows) opened up. */
+function printed(node: unknown): string[] {
+  if (node == null || typeof node === 'boolean') return [];
+  if (typeof node === 'string' || typeof node === 'number') return [String(node)];
+  if (Array.isArray(node)) return node.flatMap(printed);
+  const el = node as { type: unknown; props: { children?: unknown } };
+  if (typeof el.type === 'function') return printed((el.type as (p: unknown) => unknown)(el.props));
+  return printed(el.props?.children);
+}
+
+test('the wage slip prints each named deduction on its own row, and "Others" for what has no name', () => {
+  const base = { id: 1, employeeCode: 'S101', employeeName: 'Asha Test', pfEmployee: '1374.55', esiEmployee: '0.00', pt: '150.00', otherDeductions: '1700.00', netSalary: '15865.35', additionalComponents: {} };
+  const calc = payslipCalcFor(sheetLine(0), RULES, { account: null, ifsc: null })!;
+  const slip = (c: typeof calc, other: string) => printed(React.createElement(WageSlipDocument, {
+    record: { ...base, otherDeductions: other } as never, calc: c, run: { payrollMonth: 12, payrollYear: 2026 }, company: { companyName: 'Sample School' } as never,
+  }));
+  const named = slip({ ...calc, deductions: [{ label: 'Salary advance', amount: 1000 }, { label: 'Fine', amount: 500 }] }, '1700.00');
+  assert.deepEqual(['Salary advance', '1,000', 'Fine', '500', 'Others', '200'].every(t => named.includes(t)), true, named.join('|'));
+  assert.ok(!named.includes('Advances / fines / others'), 'the single row is replaced');
+  const none = slip(calc, '1700.00');
+  assert.ok(none.includes('Advances / fines / others') && none.includes('1,700'), 'without names, the slip is as before');
+  const exact = slip({ ...calc, deductions: [{ label: 'Fine', amount: 500 }] }, '500.00');
+  assert.ok(exact.includes('Fine') && !exact.includes('Others'), 'no "Others" row when everything is named');
+});
+
+test('the wage-slip figures carry the named deductions only when there are some', () => {
+  const l = sheetLine(0);
+  assert.equal(payslipCalcFor(l, RULES, { account: null, ifsc: null })!.deductions, undefined);
+  const c = payslipCalcFor({ ...l, deductions: [{ id: 1, employeeId: 1, label: 'Fine', amount: 0, note: null }] }, RULES, { account: null, ifsc: null })!;
+  assert.deepEqual(c.deductions?.map(d => d.label), ['Fine']);
+});

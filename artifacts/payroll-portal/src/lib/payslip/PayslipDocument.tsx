@@ -51,6 +51,8 @@ export interface PayslipCalc {
   statWages: number; allowancesAboveHalf: number; employerPf: number; employerEsi: number; costToCompany: number;
   pfPct: number; esiPct: number; employerEsiPct: number;
   bankAccount: string | null; ifsc: string | null;
+  /** The named parts of "Advances / fines / others" (salary advance, fine...). Absent on older slips: the single row is shown. */
+  deductions?: { label: string; amount: number }[];
 }
 
 export interface PayslipRecord {

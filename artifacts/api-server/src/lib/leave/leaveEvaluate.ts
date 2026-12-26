@@ -1,7 +1,7 @@
 import { resolveAllowedCampuses } from '../attendance/campusData';
-import type { ShiftRow } from '../attendance/shift';
+import { pickShift, type ShiftRow } from '../attendance/shift';
 import { splitPaidLop, type InsufficientBalance } from './balance';
-import { addDays, dayStatus, datesBetween, type HolidayRow } from './calendar';
+import { addDays, dayStatus, datesBetween, weekdayOf, type HolidayRow } from './calendar';
 
 /**
  * Everything that decides whether a leave request is acceptable and what it will cost. Pure: the
@@ -97,6 +97,11 @@ export function evaluateLeave(ctx: EvalContext, input: EvalInput): EvalResult {
   if (dayMode !== 'FULL') {
     if (startDate !== endDate) return fail('INVALID_INPUT', 'A half-day can only be on a single date.');
     if (!ctx.rules.allowHalfDay) return fail('HALF_DAY_NOT_ALLOWED', `Half-days are not allowed for ${ctx.type.name}.`);
+    // On a half day (shorter hours for the whole campus) only full-day leave and permission are offered.
+    const campus = mainCampusOn(startDate, ctx.assignments);
+    if (campus !== null && pickShift(ctx.shiftsByCampus[campus] ?? [], startDate, weekdayOf(startDate))?.halfDay) {
+      return fail('HALF_DAY_NOT_ALLOWED', `${niceDay(startDate)} is a half day at your campus, so half-day leave (morning or afternoon) is not available. You can apply for a full day of leave, or ask for a permission.`);
+    }
   }
 
   if (!byAdmin && daysBetweenDates(today, startDate) < ctx.rules.minNoticeDays) {

@@ -147,10 +147,11 @@ export async function getShifts(q: Queryable, campusId: number, employeeId: numb
     : '(select dg.id from shift_groups dg where dg.campus_id = $1::int and dg.is_default limit 1)';
   const { rows } = await q.query<{
     id: number; login_time: string; logout_time: string; grace_minutes: number;
-    weekdays: number[]; effective_from: string; end_date: string | null;
+    weekdays: number[]; effective_from: string; end_date: string | null; half_day: boolean;
   }>(
     `select id, login_time::text as login_time, logout_time::text as logout_time, grace_minutes,
-            weekdays, effective_from::text as effective_from, end_date::text as end_date
+            weekdays, effective_from::text as effective_from, end_date::text as end_date,
+            coalesce((to_jsonb(campus_shifts)->>'is_half_day')::boolean, false) as half_day
        from campus_shifts where campus_id = $1 and group_id = ${group}`,
     forPerson ? [campusId, employeeId, date] : [campusId],
   );
@@ -162,5 +163,6 @@ export async function getShifts(q: Queryable, campusId: number, employeeId: numb
     weekdays: r.weekdays.map(Number),
     effectiveFrom: r.effective_from,
     endDate: r.end_date,
+    halfDay: r.half_day,
   }));
 }

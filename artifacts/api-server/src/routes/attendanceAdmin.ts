@@ -31,6 +31,7 @@ import { getMonthView, MAX_LOOKBACK_DAYS } from '../lib/attendance/dayViews';
 import { getEmployeeMonth } from '../lib/attendance/employeeHistory';
 import { listPayrollPeople } from '../lib/attendance/payrollPeople';
 import { applyChange, locksForCampus, previewChange } from '../lib/attendance/shiftChange';
+import { applyHalfDay, previewHalfDay, validateHalfDay } from '../lib/attendance/halfDayTimings';
 import {
   applyAssign, createGroup, deleteGroup, listEmployeeShifts, listGroups, previewAssign, removeUpcoming, renameGroup, validateAssign, validateGroupName,
 } from '../lib/attendance/shiftGroups';
@@ -309,6 +310,23 @@ router.post('/campuses/:id/shifts', handle(async (req, res) => {
     entityId: String(created.value.id), newValue: created.value,
   });
   res.status(201).json({ shift: created.value });
+}));
+
+// Half-day timings: shorter hours for set dates at one or more campuses. Director only. The preview writes nothing.
+router.post('/shifts/half-day/preview', handle(async (req, res) => {
+  if (!directorOnly(res)) return;
+  const input = validateHalfDay(req.body, { graceMinutes: (await loadSettings(db)).defaultGraceMinutes });
+  if (!input.ok) return bad(res, input.error);
+  res.json(await previewHalfDay(db, input.value, istParts(new Date())));
+}));
+
+router.post('/shifts/half-day', handle(async (req, res) => {
+  if (!directorOnly(res)) return;
+  const input = validateHalfDay(req.body, { graceMinutes: (await loadSettings(db)).defaultGraceMinutes });
+  if (!input.ok) return bad(res, input.error);
+  const result = await applyHalfDay(db, input.value, actorOf(res).userId, istParts(new Date()));
+  if (!result.ok) return bad(res, result.error, 409);
+  res.status(201).json({ created: result.created, people: result.people });
 }));
 
 router.delete('/shifts/:id', handle(async (req, res) => {

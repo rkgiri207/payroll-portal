@@ -9,6 +9,8 @@ export interface ShiftRow {
   effectiveFrom: string;  // YYYY-MM-DD
   /** The last day this version applies, when a newer version has replaced it. Open-ended when absent. */
   endDate?: string | null;
+  /** A half-day entry (shorter hours for set dates). Half-day leave is not offered on those dates. */
+  halfDay?: boolean;
 }
 
 /**

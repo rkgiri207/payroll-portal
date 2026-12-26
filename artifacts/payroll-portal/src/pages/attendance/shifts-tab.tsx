@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Timer, Trash2 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -18,6 +18,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { adminDelete, adminGet, adminPost, describeWeekdays, shiftStatuses, todayIst, WEEKDAYS, type Campus, type Shift, type ShiftGroup, type ShiftsReply } from './api';
+import { HalfDayDialog } from './half-day-dialog';
+import { startsText } from './half-day-helpers';
 import { ShiftEditDialog } from './shift-edit';
 import { GroupBar } from './shift-groups-ui';
 import { errorText, keys, settingValue, useCampuses, useMe, useRefresh, useSettings } from './use-attendance';
@@ -119,6 +121,7 @@ export function ShiftsTab() {
   const settings = useSettings();
   const [campusId, setCampusId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
+  const [halfDay, setHalfDay] = useState(false);
   const [toDelete, setToDelete] = useState<Shift | null>(null);
   const [editing, setEditing] = useState<Shift | null>(null);
   const me = useMe();
@@ -159,7 +162,10 @@ export function ShiftsTab() {
           <CardTitle className="text-lg">Shifts</CardTitle>
           <CardDescription>Login and logout times, grace and working days, set separately for each campus.</CardDescription>
         </div>
-        <Button onClick={() => setAdding(true)} disabled={!campus}><Plus className="mr-2 h-4 w-4" />Add shift</Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          {isDirector && <Button variant="outline" onClick={() => setHalfDay(true)} disabled={!campus} data-testid="half-day-button"><Timer className="mr-2 h-4 w-4" />Half-day timings</Button>}
+          <Button onClick={() => setAdding(true)} disabled={!campus}><Plus className="mr-2 h-4 w-4" />Add shift</Button>
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
         {campuses.isLoading ? <Skeleton className="h-32 w-full" /> : (campuses.data?.length ?? 0) === 0 ? (
@@ -199,18 +205,19 @@ export function ShiftsTab() {
                   <TableBody>
                     {shownShifts.map(s => (
                       <TableRow key={s.id}>
-                        <TableCell>{s.effectiveFrom}</TableCell>
+                        <TableCell>{startsText(s)}</TableCell>
                         <TableCell>{s.loginTime}</TableCell>
                         <TableCell>{s.logoutTime}</TableCell>
                         <TableCell>{s.graceMinutes} min</TableCell>
                         <TableCell>{describeWeekdays(s.weekdays)}</TableCell>
                         <TableCell>
+                          {s.halfDay && <Badge variant="warning" className="mr-1.5" data-testid="half-day-badge">Half day</Badge>}
                           {statuses[s.id] === 'CURRENT' ? <Badge variant="success">In use</Badge>
                             : statuses[s.id] === 'UPCOMING' ? <Badge variant="outline">Upcoming</Badge>
-                              : <Badge variant="secondary">Replaced</Badge>}
+                              : <Badge variant="secondary">{s.halfDay ? 'Done' : 'Replaced'}</Badge>}
                         </TableCell>
                         <TableCell className="whitespace-nowrap">
-                          {isDirector && statuses[s.id] !== 'PAST' && (
+                          {isDirector && statuses[s.id] !== 'PAST' && !s.halfDay && (
                             <Button variant="ghost" size="icon" aria-label={`Edit the shift from ${s.effectiveFrom}`} onClick={() => setEditing(s)}>
                               <Pencil className="h-4 w-4" />
                             </Button>
@@ -236,6 +243,10 @@ export function ShiftsTab() {
         )}
       </CardContent>
 
+      {halfDay && campus && campuses.data && (
+        <HalfDayDialog campuses={campuses.data} campusId={campus.id} onClose={() => setHalfDay(false)}
+          current={shownShifts.find(s => !s.halfDay && statuses[s.id] === 'CURRENT') ?? null} />
+      )}
       {adding && campus && <ShiftDialog campus={campus} defaultGrace={defaultGrace} groupId={group?.id ?? null} groupName={group?.name ?? null} onClose={() => setAdding(false)} />}
       {editing && campus && (
         <ShiftEditDialog key={editing.id} campus={campus} shift={editing} lock={shifts.data?.locks?.[editing.id]} today={shifts.data?.today ?? todayIst()}

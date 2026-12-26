@@ -58,6 +58,8 @@ export interface Shift {
   weekdays: number[]; effectiveFrom: string;
   /** The timetable (shift group) it belongs to, and the last day it applies once a newer version replaced it. */
   groupId?: number; groupName?: string; endDate?: string | null;
+  /** Shorter hours for set dates (a half day). */
+  halfDay?: boolean;
 }
 
 /** A named timetable of a campus, such as "Morning A" (the default) or "Morning B". */

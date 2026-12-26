@@ -94,15 +94,18 @@ export interface ShiftView {
   weekdays: number[]; effectiveFrom: string;
   /** The timetable (shift group) it belongs to, and the last day it applies when a newer version replaced it. */
   groupId: number; groupName: string; endDate: string | null;
+  /** Shorter hours for set dates (see halfDayTimings). */
+  halfDay?: boolean;
 }
 
 export async function listShiftViews(q: Queryable, campusId: number): Promise<ShiftView[]> {
   const { rows } = await q.query<{
     id: number; campus_id: number; login_time: string; logout_time: string; grace_minutes: number;
-    weekdays: number[]; effective_from: string; group_id: number; group_name: string; end_date: string | null;
+    weekdays: number[]; effective_from: string; group_id: number; group_name: string; end_date: string | null; half_day: boolean;
   }>(
     `select s.id, s.campus_id, s.login_time::text as login_time, s.logout_time::text as logout_time, s.grace_minutes,
-            s.weekdays, s.effective_from::text as effective_from, s.group_id, g.name as group_name, s.end_date::text as end_date
+            s.weekdays, s.effective_from::text as effective_from, s.group_id, g.name as group_name, s.end_date::text as end_date,
+            coalesce((to_jsonb(s)->>'is_half_day')::boolean, false) as half_day
        from campus_shifts s join shift_groups g on g.id = s.group_id
       where s.campus_id = $1 order by g.is_default desc, g.name, s.effective_from desc, s.id desc`,
     [campusId],
@@ -110,7 +113,7 @@ export async function listShiftViews(q: Queryable, campusId: number): Promise<Sh
   return rows.map(r => ({
     id: r.id, campusId: r.campus_id, loginTime: r.login_time.slice(0, 5), logoutTime: r.logout_time.slice(0, 5),
     graceMinutes: r.grace_minutes, weekdays: r.weekdays.map(Number), effectiveFrom: r.effective_from,
-    groupId: r.group_id, groupName: r.group_name, endDate: r.end_date,
+    groupId: r.group_id, groupName: r.group_name, endDate: r.end_date, halfDay: r.half_day,
   }));
 }
 
